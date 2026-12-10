@@ -1,4 +1,6 @@
 import pool from "./db.js";
+import bcrypt from "bcrypt";
+import { NotifyIncidentOwner } from "./services/notification.js";
 
 export async function suivreDossier({
   dossierid,
@@ -34,6 +36,16 @@ export async function suivreDossier({
         status || "en cours",
       ],
     );
+    try {
+      await NotifyIncidentOwner({
+        incidentid: dossierid,
+        title: "Mise à jour de votre signalement",
+        body: "Un gestionnaire a commencé à traiter votre signalement.",
+        url: `${process.env.CLIENT_URL || "http://localhost:3000"}/home/mes-signalements`,
+      });
+    } catch (notificationError) {
+      console.error("Échec de la notification au déposant :", notificationError);
+    }
     return { status: "success", code: "success", data: reponse.rows[0] };
   } catch (error) {
     console.log(error);
@@ -263,6 +275,18 @@ export async function setEtatAttribut({ attribuerid, status }) {
       "UPDATE attribuerdossier SET status=$1 WHERE attribuerid=$2 RETURNING *",
       [status, attribuerid],
     );
+    if (reponse.rows[0]) {
+      try {
+        await NotifyIncidentOwner({
+          incidentid: reponse.rows[0].dossierid,
+          title: "Le statut de votre signalement a changé",
+          body: `Le statut de votre signalement est maintenant : ${status}.`,
+          url: `${process.env.CLIENT_URL || "http://localhost:3000"}/home/mes-signalements`,
+        });
+      } catch (notificationError) {
+        console.error("Échec de la notification au déposant :", notificationError);
+      }
+    }
     return { status: "success", code: "success", data: reponse.rows[0] };
   } catch (error) {
     console.log(error);
@@ -294,20 +318,32 @@ export async function getArticle({ articleid, filter }) {
     if (articleid) {
       if (filter == "user") {
         const datas = await pool.query(
-          "SELECT * FROM article JOIN utilisateurs ON article.userid=utilisateurs.userid WHERE utilisateurs.userid=$1",
+          `SELECT a.articleid, a.titre, a.date_create, a.contenu, a.piecesjointes,
+                  a.typepiece, u.userid, u.nom, u.prenom, u.username
+           FROM article a
+           JOIN utilisateurs u ON a.userid = u.userid
+           WHERE u.userid = $1`,
           [articleid],
         );
         return { status: "success", code: "success", data: datas.rows };
       } else {
         const datas = await pool.query(
-          "SELECT * FROM article JOIN utilisateurs ON article.userid=utilisateurs.userid WHERE articleid=$1",
+          `SELECT a.articleid, a.titre, a.date_create, a.contenu, a.piecesjointes,
+                  a.typepiece, u.userid, u.nom, u.prenom, u.username
+           FROM article a
+           JOIN utilisateurs u ON a.userid = u.userid
+           WHERE a.articleid = $1`,
           [articleid],
         );
         return { status: "success", code: "success", data: datas.rows[0] };
       }
     } else {
       const datas = await pool.query(
-        "SELECT * FROM article JOIN utilisateurs ON article.userid=utilisateurs.userid",
+        `SELECT a.articleid, a.titre, a.date_create, a.contenu, a.piecesjointes,
+                a.typepiece, u.userid, u.nom, u.prenom, u.username
+         FROM article a
+         JOIN utilisateurs u ON a.userid = u.userid
+         ORDER BY a.date_create DESC`,
       );
       return { status: "success", code: "success", data: datas.rows };
     }
@@ -352,17 +388,35 @@ export async function updateProfile({
       };
     }
     if (password && oldPassword) {
-      if (datas.rows[0].mdp !== oldPassword) {
+      const oldPasswordIsValid = await bcrypt.compare(
+        oldPassword,
+        datas.rows[0].mdp,
+      );
+      if (!oldPasswordIsValid) {
         return {
           status: "error",
           code: "error",
-          message: "Ancien mot de passe incorrecte !",
+          message: "Ancien mot de passe incorrect !",
         };
       }
+    } else if (password) {
+      return {
+        status: "error",
+        code: "old_password_required",
+        message: "L'ancien mot de passe est requis pour modifier le mot de passe.",
+      };
     }
+    const hashedPassword = password ? await bcrypt.hash(password, 10) : null;
     const reponse = await pool.query(
-      "UPDATE utilisateurs SET noms=$1, adresse=$2, phone=$3, email=$4 WHERE userid=$5",
-      [noms, adresse, phone, email, datas.rows[0].userid],
+      `UPDATE utilisateurs
+       SET nom = COALESCE($1, nom),
+           adresse = COALESCE($2, adresse),
+           phone = COALESCE($3, phone),
+           email = COALESCE($4, email),
+           mdp = COALESCE($5, mdp)
+       WHERE userid = $6
+       RETURNING userid, nom, prenom, username, email, phone, adresse, etat`,
+      [noms, adresse, phone, email, hashedPassword, datas.rows[0].userid],
     );
     return { status: "success", code: "success", data: reponse.rows[0] };
   } catch (error) {

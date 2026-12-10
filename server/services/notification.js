@@ -48,3 +48,18 @@ export async function SendNotification(data){
 
   await Promise.all(sendPromises);
 }
+
+export async function NotifyIncidentOwner({ incidentid, title, body, url }) {
+  const result = await pool.query(
+    "SELECT userid FROM incident WHERE id_incident = $1 AND userid IS NOT NULL",
+    [incidentid],
+  );
+  const userid = result.rows[0]?.userid;
+  if (!userid) return;
+
+  await pool.query(
+    "INSERT INTO notifications (userid, title, body, url, lu, created_at) VALUES ($1, $2, $3, $4, false, CURRENT_TIMESTAMP)",
+    [userid, title, body, url],
+  );
+  await SendNotification({ userid, title, body, url });
+}

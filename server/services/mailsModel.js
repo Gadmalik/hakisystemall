@@ -361,9 +361,19 @@ export function NewIncidentAlertMail({
 export function OrganisationStatusMail({
   nomOrganisation,
   status,
+  loginLink,
   messageExplication,
 }) {
   const isActif = status === "actif";
+  const safeExplanation = messageExplication
+    ? messageExplication.replace(/[&<>"']/g, (character) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character])
+    : "";
   return `<!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -379,8 +389,8 @@ export function OrganisationStatusMail({
         <div style="padding: 28px 24px; color: #1e293b; line-height: 1.6;">
             <p>Bonjour <strong>${nomOrganisation}</strong>,</p>
             <p>L'administration de HAKI SYSTEM vous informe que votre statut est désormais : <strong style="color: ${isActif ? "#059669" : "#dc2626"}; text-transform: uppercase;">${status}</strong>.</p>
-            ${messageExplication ? `<p><em>${messageExplication}</em></p>` : ""}
-            ${isActif ? "<p>Vous pouvez maintenant accéder à votre espace de travail et commencer à traiter les dossiers citoyens.</p>" : "<p>Pour toute question ou demande de recours, contactez le support administrateur.</p>"}
+            ${safeExplanation ? `<p><em>${safeExplanation}</em></p>` : ""}
+            ${isActif ? `<p>Vous pouvez maintenant accéder à votre espace de travail et commencer à traiter les dossiers citoyens.</p>${loginLink ? `<p style="text-align:center"><a href="${loginLink}" style="display:inline-block;background:#059669;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:700">Accéder directement à mon compte</a></p><p style="font-size:0.82rem;color:#64748b">Ce lien est à usage unique et expire après 24 heures.</p>` : ""}` : `<p>Pour toute question, demander des explications ou former un recours, écrivez à <a href="mailto:infos.taasisi@gmail.com">infos.taasisi@gmail.com</a>.</p>`}
         </div>
         <div style="background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 18px 24px; text-align: center; font-size: 0.78rem; color: #64748b;">
             <p>&copy; 2026 HAKI SYSTEM. Tous droits réservés.</p>
@@ -395,10 +405,21 @@ export function UserValidationMail({
   prenom,
   email,
   clientUrl,
+  loginLink,
   etat = "actif",
+  messageExplication,
 }) {
   const isActif = etat === "actif";
-  const loginLink = `${clientUrl || "http://localhost:3000"}/`;
+  const accountLink = loginLink || `${clientUrl || "http://localhost:3000"}/`;
+  const safeExplanation = messageExplication
+    ? messageExplication.replace(/[&<>"']/g, (character) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character])
+    : "";
   return `<!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -423,12 +444,14 @@ export function UserValidationMail({
                 <p style="margin: 6px 0 0 0; font-size: 0.88rem;">Vous pouvez dès maintenant vous connecter pour accéder à vos dossiers, recevoir les alertes de signalements et collaborer sur la plateforme.</p>
             </div>
             <p style="text-align: center; margin: 28px 0;">
-                <a href="${loginLink}" style="display: inline-block; background: #059669; color: #ffffff !important; text-decoration: none; padding: 13px 28px; border-radius: 8px; font-weight: 700; font-size: 0.95rem; box-shadow: 0 4px 10px rgba(5,150,105,0.3);">Accéder à mon espace</a>
+                <a href="${accountLink}" style="display: inline-block; background: #059669; color: #ffffff !important; text-decoration: none; padding: 13px 28px; border-radius: 8px; font-weight: 700; font-size: 0.95rem; box-shadow: 0 4px 10px rgba(5,150,105,0.3);">Accéder directement à mon espace</a>
             </p>
+            <p style="font-size:0.82rem;color:#64748b">Ce lien est à usage unique et expire après 24 heures.</p>
             `
                 : `
             <p>L'administration de HAKI SYSTEM vous informe que le statut de votre compte a été modifié à : <strong style="color: #dc2626; text-transform: uppercase;">${etat}</strong>.</p>
-            <p>Si vous pensez qu'il s'agit d'une erreur ou souhaitez demander un réexamen, veuillez contacter le support administratif.</p>
+            ${safeExplanation ? `<p><strong>Motif communiqué :</strong> ${safeExplanation}</p>` : ""}
+            <p>Si vous pensez qu'il s'agit d'une erreur ou souhaitez demander un réexamen, écrivez à <a href="mailto:infos.taasisi@gmail.com">infos.taasisi@gmail.com</a>.</p>
             `
             }
             <p style="font-size: 0.85rem; color: #64748b; margin-top: 24px;">Identifiant associé : <strong>${email}</strong></p>

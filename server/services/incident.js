@@ -1,4 +1,5 @@
 import pool from "../db.js";
+import { randomInt } from "node:crypto";
 import { SendNotification } from "./notification.js";
 import { getUtilisateursByDomaines } from "./organisation.js";
 import { sendMail } from "./mail.js";
@@ -7,12 +8,14 @@ import { NewIncidentAlertMail } from "./mailsModel.js";
 export async function AddSignalement(data){
     try{
         const clienturl = process.env.CLIENT_URL || "http://localhost:3000";
-        // code unique lisible avec préfixe HSY
-        console.log("AddSignalement data:", data);
-        let codeunique = "HSY-" + Math.random().toString(36).substring(2, 5).toUpperCase() + "-" + Math.random().toString(36).substring(2, 5).toUpperCase();
+        const generateCode = () => {
+            const part = () => Array.from({ length: 3 }, () => randomInt(36).toString(36)).join("").toUpperCase();
+            return `HSY-${part()}-${part()}`;
+        };
+        let codeunique = generateCode();
         let verifCode = await getIncidentByCode(codeunique);
         while(verifCode.count > 0){
-            codeunique = "HSY-" + Math.random().toString(36).substring(2, 5).toUpperCase() + "-" + Math.random().toString(36).substring(2, 5).toUpperCase();
+            codeunique = generateCode();
             verifCode = await getIncidentByCode(codeunique);
         }
 
@@ -20,8 +23,8 @@ export async function AddSignalement(data){
         const formattedAnnexes = rawAnnexes ? (typeof rawAnnexes === 'string' ? rawAnnexes : JSON.stringify(rawAnnexes)) : null;
 
         const reponse = await pool.query(
-            "INSERT INTO incident(categorieid, lieu, description, date_incident, date_create, userid, status, code_unique, contact, genre, age, annexes) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *",
-            [data.categorieid, data.lieu, data.description, data.date, data.date_create, data.userid || null, "actif", codeunique, data.contact || null, data.genre || null, data.trancheage || null, formattedAnnexes]
+            "INSERT INTO incident(categorieid, lieu, description, date_incident, date_create, userid, status, code_unique, contact, genre, age, annexes, created_at, tranche_age, responsable_informe) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP, $13, $14) RETURNING *",
+            [data.categorieid, data.lieu, data.description, data.date, data.date_create, data.userid || null, "actif", codeunique, data.contact || null, data.genre || null, data.trancheage || null, formattedAnnexes, data.trancheAgeDetail || null, data.responsableInforme || null]
         );
 
         const newIncident = reponse.rows[0];

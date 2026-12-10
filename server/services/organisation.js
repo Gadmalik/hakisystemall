@@ -2,6 +2,7 @@ import pool from "../db.js";
 import { SendNotification } from "./notification.js";
 import { sendMail } from "./mail.js";
 import { OrganisationStatusMail } from "./mailsModel.js";
+import { createLoginLink } from "./loginLink.js";
 
 export async function addOrganisation(data){
     const verifDesignation = await verifOrganisationByDesignation(data);
@@ -117,13 +118,56 @@ export async function actionOrganisations(data){
                     }
                 }
 
+                if(data.action !== "actif" && update.rows.length > 0){
+                    for (const org of update.rows) {
+                        if (org.userid) {
+                            await pool.query(
+                                "UPDATE utilisateurs SET etat = $1 WHERE userid = $2",
+                                [data.action === "refuse" ? "refuse" : "inactif", org.userid],
+                            );
+                            const title = data.action === "refuse" ? "Demande d'organisation rejetée" : "Organisation suspendue";
+                            const body = `Le statut de votre organisation ${org.designation} a été modifié.${data.messageExplication ? ` Motif : ${data.messageExplication}` : ""}`;
+                            try {
+                                await SendNotification({ userid: org.userid, title, body, url: "/waiting" });
+                                await pool.query(
+                                    "INSERT INTO notifications (userid, title, body, url, lu, created_at) VALUES ($1, $2, $3, $4, false, CURRENT_TIMESTAMP)",
+                                    [org.userid, title, body, "/waiting"],
+                                );
+                            } catch (notificationError) {
+                                console.error("Échec de la notification de statut d'organisation :", notificationError?.message);
+                            }
+                        }
+                        if (org.email_org) {
+                            try {
+                                const emailHtml = OrganisationStatusMail({
+                                    nomOrganisation: org.designation,
+                                    status: data.action,
+                                    messageExplication: data.messageExplication,
+                                });
+                                const emailResult = await sendMail({
+                                    to: org.email_org,
+                                    subject: `[HAKI SYSTEM] Mise à jour du statut de ${org.designation}`,
+                                    text: emailHtml,
+                                });
+                                if (!emailResult.success) {
+                                    console.error("Échec de l'e-mail de statut d'organisation :", emailResult.message);
+                                }
+                            } catch (mailError) {
+                                console.error("Échec de l'e-mail de statut d'organisation :", mailError?.message);
+                            }
+                        }
+                    }
+                }
+
                 // Notification par Email
                 const targetEmail = org.email_org;
                 if (targetEmail) {
                     try {
+                        const loginLink = org.userid ? await createLoginLink(org.userid) : null;
                         const emailHtml = OrganisationStatusMail({
                             nomOrganisation: org.designation,
                             status: "actif",
+                            loginLink,
                             messageExplication: "Votre organisation a été approuvée par l'équipe d'administration de HAKI SYSTEM. Vous pouvez désormais traiter les dossiers dans vos domaines d'intervention."
                         });
                         await sendMail({

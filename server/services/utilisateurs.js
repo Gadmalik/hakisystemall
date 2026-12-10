@@ -53,7 +53,10 @@ export async function AddUtilisateur(data) {
       status: "success",
       code: "success",
       success: true,
-      data: verif_categorie?.data?.isDefault ? user.rows[0] : {},
+      data:
+        verif_categorie?.data?.isdefault || verif_categorie?.data?.isDefault
+          ? user.rows[0]
+          : {},
     };
   } catch (err) {
     console.log(err);
