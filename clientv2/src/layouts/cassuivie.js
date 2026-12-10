@@ -167,13 +167,24 @@ export function CasSuivie() {
                                             <Badge label={incident.statusatt || "En cours"} type={incident.statusatt} />
                                         </td>
                                         <td>
-                                            <button
-                                                onClick={() => navigate(`/home/signalement/${incident.id_incident}`)}
-                                                className="btn btn-outline btn-sm"
-                                                style={{ padding: "4px 12px", fontSize: "0.82rem" }}
-                                            >
-                                                Traiter →
-                                            </button>
+                                            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                                                <button
+                                                    onClick={() => navigate(`/home/signalement/${incident.id_incident}`)}
+                                                    className="btn btn-outline btn-sm"
+                                                    style={{ padding: "4px 12px", fontSize: "0.82rem" }}
+                                                >
+                                                    Traiter →
+                                                </button>
+                                                <button
+                                                    onClick={() => navigate(`/home/discussions?incident=${incident.id_incident}`)}
+                                                    className="btn btn-primary btn-sm"
+                                                    style={{ padding: "4px 12px", fontSize: "0.82rem" }}
+                                                    title="Ouvrir la discussion avec le déposant"
+                                                >
+                                                    <i className="fa-solid fa-comments" style={{ marginRight: "5px" }} />
+                                                    Discuter
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))}

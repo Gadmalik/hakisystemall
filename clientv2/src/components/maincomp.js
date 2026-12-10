@@ -1,16 +1,48 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { Badge, Logo, MenuItem } from "./minicomp";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
+import { playNotificationChime } from "./ChatPanel";
 
 export function SideBar({ fonctionnalites }) {
     const location = useLocation();
     const navigate = useNavigate();
     const [user] = useState(JSON.parse(localStorage.getItem("userinfo") || "{}"));
+    const [chatUnread, setChatUnread] = useState(0);
+    const link = process.env.REACT_APP_LINK || "http://localhost:5001";
+
+    const loadChatUnread = useCallback(async () => {
+        const token = localStorage.getItem("sessionToken");
+        if (!user?.userid || !token) return;
+        try {
+            const res = await fetch(`${link}/chat/unread-count`, {
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            const data = await res.json();
+            if (data?.success && typeof data.unreadCount === "number") {
+                setChatUnread(data.unreadCount);
+            }
+        } catch {
+            // Silent ignore
+        }
+    }, [link, user?.userid]);
+
+    useEffect(() => {
+        loadChatUnread();
+        const interval = setInterval(loadChatUnread, 10000);
+        const onChatUpdated = () => loadChatUnread();
+        window.addEventListener("haki-chat-updated", onChatUpdated);
+        return () => {
+            clearInterval(interval);
+            window.removeEventListener("haki-chat-updated", onChatUpdated);
+        };
+    }, [loadChatUnread]);
 
     const handleLogout = () => {
         if (window.confirm("Êtes-vous sûr de vouloir vous déconnecter ?")) {
             localStorage.removeItem("userinfo");
-            navigate("/");
+            localStorage.removeItem("user");
+            localStorage.removeItem("sessionToken");
+            window.location.assign(process.env.REACT_APP_SITE_URL || "https://hakisystem.net");
         }
     };
 
@@ -54,6 +86,25 @@ export function SideBar({ fonctionnalites }) {
                     active={location.pathname === "/home/parametres"}
                     onClick={() => navigate("/home/parametres")}
                 />
+                <MenuItem
+                    icone="inbox"
+                    title="Mes signalements"
+                    active={location.pathname === "/home/mes-signalements"}
+                    onClick={() => navigate("/home/mes-signalements")}
+                />
+                <MenuItem
+                    icone="comments"
+                    title="Discussions"
+                    badge={chatUnread}
+                    active={location.pathname.startsWith("/home/discussions")}
+                    onClick={() => navigate("/home/discussions")}
+                />
+                <MenuItem
+                    icone="plus"
+                    title="Faire un signalement"
+                    active={false}
+                    onClick={() => navigate("/signaler")}
+                />
                 {isAdmin && (
                     <MenuItem
                         icone="shield-halved"
@@ -80,7 +131,9 @@ export function AdminSideBar() {
     const handleLogout = () => {
         if (window.confirm("Êtes-vous sûr de vouloir vous déconnecter ?")) {
             localStorage.removeItem("userinfo");
-            navigate("/");
+            localStorage.removeItem("user");
+            localStorage.removeItem("sessionToken");
+            window.location.assign(process.env.REACT_APP_SITE_URL || "https://hakisystem.net");
         }
     };
 
@@ -120,6 +173,12 @@ export function AdminSideBar() {
 
                 <div style={{ margin: "15px 0 5px 0", borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: "10px" }}>
                     <MenuItem
+                        icone="comments"
+                        title="Discussions"
+                        active={false}
+                        onClick={() => navigate("/home/discussions")}
+                    />
+                    <MenuItem
                         icone="arrow-left"
                         title="Espace Utilisateur"
                         active={false}
@@ -143,18 +202,70 @@ export function Header({ title, retour = false, onSearch }) {
     const [showNotifMenu, setShowNotifMenu] = useState(false);
     const [showProfileMenu, setShowProfileMenu] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
+    const [toasts, setToasts] = useState([]);
     const navigate = useNavigate();
-    const link = process.env.REACT_APP_LINK;
+    const link = process.env.REACT_APP_LINK || "http://localhost:5001";
     const notifRef = useRef(null);
     const profileRef = useRef(null);
+    const seenNotifIdsRef = useRef(new Set());
+    const notifInitRef = useRef(false);
+
+    const resolveNotifPath = (rawUrl) => {
+        if (!rawUrl) return null;
+        try {
+            const parsed = new URL(rawUrl, window.location.origin);
+            return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+        } catch {
+            return rawUrl;
+        }
+    };
+
+    const markOneAsRead = async (notificationid) => {
+        if (!notificationid) return;
+        setNotifications((prev) => prev.map((n) => (n.id === notificationid ? { ...n, lu: true } : n)));
+        try {
+            await fetch(`${link}/notifications/mark-read`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${localStorage.getItem("sessionToken") || ""}`,
+                },
+                body: JSON.stringify({ notificationid }),
+            });
+        } catch {
+            // Silent ignore
+        }
+    };
 
     const loadNotifications = async () => {
         if (!user?.userid) return;
         try {
-            const res = await fetch(`${link}/notifications/${user.userid}`);
+            const res = await fetch(`${link}/notifications/${user.userid}`, {
+                headers: { Authorization: `Bearer ${localStorage.getItem("sessionToken") || ""}` }
+            });
             const data = await res.json();
             if (data.success && Array.isArray(data.data)) {
                 setNotifications(data.data);
+
+                if (!notifInitRef.current) {
+                    data.data.forEach((n) => seenNotifIdsRef.current.add(n.id));
+                    notifInitRef.current = true;
+                } else {
+                    const freshUnread = data.data.filter(
+                        (n) => !n.lu && !seenNotifIdsRef.current.has(n.id),
+                    );
+                    if (freshUnread.length > 0) {
+                        freshUnread.forEach((n) => seenNotifIdsRef.current.add(n.id));
+                        playNotificationChime();
+                        setToasts((prev) => [...freshUnread.slice(0, 3), ...prev].slice(0, 3));
+                        freshUnread.slice(0, 3).forEach((item) => {
+                            setTimeout(() => {
+                                setToasts((prev) => prev.filter((t) => t.id !== item.id));
+                            }, 6000);
+                        });
+                        window.dispatchEvent(new CustomEvent("haki-chat-updated"));
+                    }
+                }
             }
         } catch (err) {
             console.log("Header notifications fetch note:", err);
@@ -164,12 +275,17 @@ export function Header({ title, retour = false, onSearch }) {
     const markAllAsRead = async () => {
         if (!user?.userid) return;
         try {
-            await fetch(`${link}/notifications/mark-read`, {
+            const response = await fetch(`${link}/notifications/mark-read`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ userid: user.userid })
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${localStorage.getItem("sessionToken") || ""}`
+                },
+                body: JSON.stringify({})
             });
-            setNotifications(prev => prev.map(n => ({ ...n, lu: true })));
+            if (response.ok) {
+                setNotifications(prev => prev.map(n => ({ ...n, lu: true })));
+            }
         } catch (err) {
             console.log("Mark as read note:", err);
         }
@@ -187,7 +303,7 @@ export function Header({ title, retour = false, onSearch }) {
 
     useEffect(() => {
         loadNotifications();
-        const interval = setInterval(loadNotifications, 30000); // Polling toutes les 30s
+        const interval = setInterval(loadNotifications, 10000); // Polling toutes les 10s
         return () => clearInterval(interval);
     }, [user?.userid]);
 
@@ -209,6 +325,7 @@ export function Header({ title, retour = false, onSearch }) {
     const isAdmin = user?.type === "admin" || user?.role?.toLowerCase()?.includes("admin") || user?.designation?.toLowerCase()?.includes("admin");
 
     return (
+        <>
         <header className="header">
             <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                 {retour ? (
@@ -338,9 +455,11 @@ export function Header({ title, retour = false, onSearch }) {
                                             <div
                                                 key={notif.id}
                                                 onClick={() => {
-                                                    if (notif.url) {
+                                                    if (!notif.lu) markOneAsRead(notif.id);
+                                                    const targetPath = resolveNotifPath(notif.url);
+                                                    if (targetPath) {
                                                         setShowNotifMenu(false);
-                                                        navigate(notif.url.replace("http://localhost:3000", "").replace("http://localhost:5001", ""));
+                                                        navigate(targetPath);
                                                     }
                                                 }}
                                                 style={{
@@ -461,7 +580,57 @@ export function Header({ title, retour = false, onSearch }) {
                 </div>
             </div>
         </header>
-    );
+
+        {toasts.length > 0 && (
+            <div className="haki-toast-stack" role="status" aria-live="polite">
+                {toasts.map((toast) => (
+                    <div
+                        key={toast.id}
+                        className="haki-toast"
+                        onClick={() => {
+                            markOneAsRead(toast.id);
+                            setToasts((prev) => prev.filter((t) => t.id !== toast.id));
+                            const targetPath = resolveNotifPath(toast.url);
+                            if (targetPath) navigate(targetPath);
+                        }}
+                    >
+                        <div style={{
+                            width: "34px",
+                            height: "34px",
+                            borderRadius: "10px",
+                            background: "rgba(56, 75, 182, 0.12)",
+                            color: "var(--primary)",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                        }}>
+                            <i className="fa-solid fa-bell" />
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: "0.84rem", color: "var(--text-main)" }}>
+                                {toast.title}
+                            </div>
+                            <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginTop: "2px", overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+                                {toast.body}
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setToasts((prev) => prev.filter((t) => t.id !== toast.id));
+                            }}
+                            style={{ background: "none", border: "none", color: "var(--text-muted)", cursor: "pointer", padding: "2px" }}
+                            aria-label="Fermer la notification"
+                        >
+                            <i className="fa-solid fa-xmark" />
+                        </button>
+                    </div>
+                ))}
+            </div>
+        )}
+    </>);
 }
 
 export function HeaderSimple({ title, retour = false }) {

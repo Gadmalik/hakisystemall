@@ -61,6 +61,11 @@ export function Organisations({}) {
     const executeAction = async (action, orgId = null) => {
         const targets = orgId ? [orgId] : selectedOrganisations;
         if (targets.length === 0) return;
+        const answer = action === "actif" ? "" : window.prompt("Motif à communiquer à l'organisation (facultatif) :");
+        if (answer === null) return;
+        const admin = JSON.parse(localStorage.getItem("userinfo") || "{}");
+        const adminPassword = window.prompt("Confirmez votre mot de passe administrateur :");
+        if (adminPassword === null) return;
         if (!window.confirm(`Confirmer l'action "${action}" sur ${targets.length} organisation(s) ?`)) return;
 
         setLoaderVisible(true);
@@ -68,7 +73,7 @@ export function Organisations({}) {
             const res = await fetch(`${link}/organisation/${action}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ organisations: targets })
+                body: JSON.stringify({ organisations: targets, messageExplication: answer, adminUserid: admin.userid, adminPassword })
             });
             const data = await res.json();
             if (data.success) {
@@ -82,6 +87,36 @@ export function Organisations({}) {
             console.log(error);
         }
         setLoaderVisible(false);
+    };
+
+    const deleteOrganisations = async (orgIds = selectedOrganisations) => {
+        if (!orgIds.length || !window.confirm(`Supprimer définitivement ${orgIds.length} organisation(s) ?`)) return;
+        const admin = JSON.parse(localStorage.getItem("userinfo") || "{}");
+        const adminPassword = window.prompt("Confirmez votre mot de passe administrateur :");
+        if (adminPassword === null) return;
+        setLoaderVisible(true);
+        try {
+            const results = await Promise.all(orgIds.map(async (organisationid) => {
+                const response = await fetch(`${link}/organisation/${organisationid}`, {
+                    method: "DELETE",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ adminUserid: admin.userid, adminPassword }),
+                });
+                const result = await response.json();
+                return { response, result };
+            }));
+            const failed = results.filter(({ response, result }) => !response.ok || !result.success);
+            if (failed.length) {
+                alert(failed.map(({ result }) => result.message || "Impossible de supprimer cette organisation.").join("\n"));
+            } else {
+                setSelectedOrganisations([]);
+                await loadOrganisations();
+            }
+        } catch (error) {
+            alert("Erreur réseau lors de la suppression des organisations.");
+        } finally {
+            setLoaderVisible(false);
+        }
     };
 
     const handleSaveDomains = async () => {
@@ -216,10 +251,10 @@ export function Organisations({}) {
                             <button
                                 type="button"
                                 className="btn btn-sm"
-                                style={{ background: "#f59e0b", color: "white" }}
-                                onClick={() => executeAction("en attente")}
+                                style={{ background: "#dc2626", color: "white" }}
+                                onClick={() => deleteOrganisations()}
                             >
-                                <i className="fa-solid fa-clock"></i> Mettre en attente
+                                <i className="fa-solid fa-trash"></i> Supprimer
                             </button>
                             <button
                                 type="button"
@@ -318,15 +353,26 @@ export function Organisations({}) {
                                             <td style={{ textAlign: "right" }}>
                                                 <div style={{ display: "flex", justifyContent: "flex-end", gap: "6px" }}>
                                                     {isAttente && (
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-primary btn-sm"
-                                                            onClick={() => executeAction("actif", org.organisationid)}
-                                                            title="Valider l'organisation"
-                                                            style={{ padding: "4px 8px", fontSize: "0.75rem", background: "#16a34a", borderColor: "#16a34a" }}
-                                                        >
-                                                            <i className="fa-solid fa-check"></i> Valider
-                                                        </button>
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-primary btn-sm"
+                                                                onClick={() => executeAction("actif", org.organisationid)}
+                                                                title="Valider l'organisation"
+                                                                style={{ padding: "4px 8px", fontSize: "0.75rem", background: "#16a34a", borderColor: "#16a34a" }}
+                                                            >
+                                                                <i className="fa-solid fa-check"></i> Valider
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-secondary btn-sm"
+                                                                onClick={() => executeAction("refuse", org.organisationid)}
+                                                                title="Rejeter la demande"
+                                                                style={{ padding: "4px 8px", fontSize: "0.75rem", color: "#dc2626" }}
+                                                            >
+                                                                <i className="fa-solid fa-xmark"></i> Rejeter
+                                                            </button>
+                                                        </>
                                                     )}
                                                     <button
                                                         type="button"
@@ -345,6 +391,15 @@ export function Organisations({}) {
                                                         style={{ padding: "4px 8px", fontSize: "0.75rem" }}
                                                     >
                                                         <i className="fa-solid fa-eye"></i>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-secondary btn-sm"
+                                                        onClick={() => deleteOrganisations([org.organisationid])}
+                                                        title="Supprimer l'organisation"
+                                                        style={{ padding: "4px 8px", fontSize: "0.75rem", color: "#dc2626" }}
+                                                    >
+                                                        <i className="fa-solid fa-trash"></i>
                                                     </button>
                                                 </div>
                                             </td>

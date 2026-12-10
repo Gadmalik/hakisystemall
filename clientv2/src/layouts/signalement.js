@@ -387,6 +387,15 @@ export function Signalement({}) {
                                                 )}
                                                 <button
                                                     type="button"
+                                                    className="btn btn-outline btn-sm"
+                                                    onClick={() => navigate(`/home/discussions?incident=${signalement.id_incident}`)}
+                                                    title="Ouvrir la discussion"
+                                                    style={{ padding: "4px 10px", fontSize: "0.78rem" }}
+                                                >
+                                                    <i className="fa-solid fa-comments"></i>
+                                                </button>
+                                                <button
+                                                    type="button"
                                                     className="btn btn-secondary btn-sm"
                                                     onClick={() => navigate(`${signalement.id_incident}`)}
                                                     style={{ padding: "4px 10px", fontSize: "0.78rem" }}

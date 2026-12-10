@@ -248,7 +248,7 @@ header .logo {
   left: 0;
   right: 0;
   top: 0;
-  z-index: 1;
+  z-index: 900;
 }
 
 .headersimple {
@@ -1514,12 +1514,6 @@ input:checked+.slider:before {
   margin: 0 auto 20px auto;
 }
 
-/* Responsive */
-@media (min-width: 768px) {
-  body {
-    padding-bottom: 24px;
-  }
-}
 
 
 /* =========================================================
@@ -1552,6 +1546,10 @@ input:checked+.slider:before {
   .pagestructure {
     margin-left: 80px;
     padding: 10px 40px;
+  }
+
+  .discussions-page {
+    margin-left: 80px;
   }
 
 
@@ -1633,7 +1631,8 @@ input:checked+.slider:before {
     left: 260px;
   }
 
-  .pagestructure {
+  .pagestructure,
+  .discussions-page {
     margin-left: 260px;
   }
 

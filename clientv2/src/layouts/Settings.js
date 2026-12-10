@@ -63,7 +63,10 @@ export function Settings({}) {
     try {
       const res = await fetch(`${link}/updateprofile`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("sessionToken") || ""}`,
+        },
         body: JSON.stringify({
           userid: user.userid,
           username: profileData.username,
@@ -162,8 +165,11 @@ export function Settings({}) {
     try {
       const res = await fetch(`${link}/notification/test-push`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userid: user.userid }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("sessionToken") || ""}`,
+        },
+        body: JSON.stringify({}),
       });
       const data = await res.json();
       if (data.success) {

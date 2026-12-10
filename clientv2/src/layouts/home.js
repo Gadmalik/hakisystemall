@@ -53,8 +53,11 @@ export function Home() {
 
             await fetch(`${link}/notification/subscribe`, {
                 method: 'POST',
-                body: JSON.stringify({ subscription, userid: user.userid }),
-                headers: { 'Content-Type': 'application/json' }
+                body: JSON.stringify({ subscription }),
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${localStorage.getItem("sessionToken") || ""}`
+                }
             });
         } catch (error) {
             console.log("Push notification subscription skipped:", error?.message);
@@ -71,7 +74,7 @@ export function Home() {
         // Si la liste est encore vide ou dashboard/détails, autoriser
         if (fonctionnalites.length === 0) return;
         const currentSub = location.pathname.replace("/home", "");
-        if (currentSub === "/dashboard" || currentSub.startsWith("/signalement/")) return;
+        if (currentSub === "/dashboard" || currentSub === "/mes-signalements" || currentSub === "/discussions" || currentSub.startsWith("/discussions/") || currentSub.startsWith("/signalement/")) return;
 
         const isAllowed = fonctionnalites.some((fonct) => {
             if (!fonct.status) return false;

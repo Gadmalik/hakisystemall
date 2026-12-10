@@ -1,5 +1,6 @@
 import { Header } from "../components/maincomp";
 import { Alert, Button, FileCard } from "../components/minicomp";
+import { ChatPanel } from "../components/ChatPanel";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -70,7 +71,12 @@ export function SingleSignalement(){
                 <Header title={"Détails du signalement"} retour={true} />
                 <div style={{padding: "10px"}}>
                     <h2>{signalement?.code_unique}</h2>
-                    <p className="text-muted"><b>Créé le : </b>{new Date(signalement?.date_incident).toLocaleDateString()}</p>
+                    <p className="text-muted">
+                        <b>Déposé le : </b>
+                        {signalement?.created_at
+                            ? new Date(signalement.created_at).toLocaleString("fr-FR")
+                            : "Date et heure indisponibles"}
+                    </p>
                 </div>
                 <div class="flex-row" style={{padding:"15px"}}>
                     <div class="flex-column flex-1">
@@ -89,18 +95,50 @@ export function SingleSignalement(){
                                 )) : <Alert message="Aucun fichier joint" type="info" icone={"exclamation-circle"} />}
                             </div>
                         </div>
+
+                        <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+                            <div style={{
+                                padding: "14px 18px",
+                                borderBottom: "1px solid var(--border-color)",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: "10px",
+                                flexWrap: "wrap",
+                            }}>
+                                <h4 style={{ margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                                    <i className="fa-solid fa-comments" style={{ color: "var(--primary)" }} />
+                                    Discussion avec le déposant
+                                </h4>
+                                <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    onClick={() => navigate(`/home/discussions?incident=${signalementid}`)}
+                                >
+                                    <i className="fa-solid fa-up-right-from-square" style={{ marginRight: "6px" }} />
+                                    Ouvrir dans Discussions
+                                </button>
+                            </div>
+                            <ChatPanel
+                                incidentId={signalementid}
+                                embedded={true}
+                                showOpenDossierLink={false}
+                            />
+                        </div>
                     </div>
 
                     <div class="flex-column flex-8">
                         <div class="card">
                             <h4>Informations sur le signalement</h4>
                             <div>
-                                <p className="flex-between"><span className="text-muted">Date et heure :</span><strong>{new Date(signalement?.date_incident).toLocaleDateString()}</strong></p>
+                                <p className="flex-between"><span className="text-muted">Date des faits :</span><strong>{signalement?.date_incident ? new Date(signalement.date_incident).toLocaleDateString("fr-FR") : "Non précisée"}</strong></p>
+                                <p className="flex-between"><span className="text-muted">Date et heure du dépôt :</span><strong>{signalement?.created_at ? new Date(signalement.created_at).toLocaleString("fr-FR") : "Indisponibles"}</strong></p>
                                 <p className="flex-between"><span className="text-muted">Lieu :</span> <strong>{signalement?.lieu}</strong></p>
                                 <p className="flex-between"><span className="text-muted">Type :</span> <strong>{signalement?.categorie}</strong></p>
                                 <p className="flex-between"><span className="text-muted">Identité :</span> <strong>{signalement?.anonyme ? "Anonyme" : "Utilisateur identifiable"}</strong></p>
                                 <p className="flex-between"><span className="text-muted">Genre :</span> <strong>{signalement?.genre == "N" ? "Non precisé" : signalement?.genre == "H" ? "Homme" : "Femme"}</strong></p>
-                                <p className="flex-between"><span className="text-muted">Age :</span> <strong>{signalement?.age == 1 ? "Moins de 18 ans" : signalement?.age == 2 ? "18 - 25 ans" : signalement?.age == 3 ? "25 - 35 ans" : signalement?.age == 4 ? "35 - 50 ans" : signalement?.age == 5 ? "50 ans et plus" : "Non precisé"}</strong></p>
+                                <p className="flex-between"><span className="text-muted">Tranche d'âge :</span> <strong>{signalement?.tranche_age || (signalement?.age == 1 ? "Moins de 18 ans" : signalement?.age == 2 ? "18 - 25 ans" : signalement?.age == 3 ? "25 - 35 ans" : signalement?.age == 4 ? "35 - 50 ans" : signalement?.age == 5 ? "50 ans et plus" : "Non precisé")}</strong></p>
+                                <p className="flex-between"><span className="text-muted">Responsable au courant :</span> <strong>{signalement?.responsable_informe === "oui" ? "Oui" : signalement?.responsable_informe === "non" ? "Non" : signalement?.responsable_informe === "inconnu" ? "Je ne sais pas" : "Non renseigné"}</strong></p>
                                 <p className="flex-between"><span className="text-muted">Contact :</span> <strong>{signalement?.contact}</strong></p>
                                 <p className="flex-between"><span className="text-muted">Statut :</span> <strong>{signalement?.statusatt ? signalement?.statusatt : "Nouveau"}</strong></p>
                             </div>

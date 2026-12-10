@@ -23,6 +23,7 @@ export function Inscription() {
     });
     const [visibleconfirmmdp, setVisibleconfirmmdp] = useState(false);
     const [loaderVisible, setLoaderVisible] = useState(false);
+    const [termsAccepted, setTermsAccepted] = useState(false);
     const navigate = useNavigate();
     const link = process.env.REACT_APP_LINK;
 
@@ -37,6 +38,7 @@ export function Inscription() {
 
     const inscrire = async (event) => {
         event.preventDefault();
+        if (!termsAccepted) return;
 
         setErrors({
             nom: "",
@@ -65,6 +67,7 @@ export function Inscription() {
             setErrors({...errors, mdp: "Les mots de passe ne correspondent pas", confirmmdp: "Les mots de passe ne correspondent pas"});
             return;
         }
+        setLoaderVisible(true);
         try {
             const response = await fetch(`${link}/user`, {
                 method: "POST",
@@ -86,8 +89,30 @@ export function Inscription() {
                     });
                     const data_user = await resp_user.json();
                     if(data_user.status === "success"){
+                        const pendingClaim = localStorage.getItem("pendingIncidentClaim");
+                        if (pendingClaim) {
+                            try {
+                                const { incidentid, code_unique } = JSON.parse(pendingClaim);
+                                const claimResponse = await fetch(`${link}/incident/claim`, {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ incidentid, code_unique, userid: data_user.data.userid }),
+                                });
+                                const claimResult = await claimResponse.json();
+                                if (claimResult.success) {
+                                    localStorage.removeItem("pendingIncidentClaim");
+                                } else {
+                                    window.alert(claimResult.message || "Le signalement n'a pas pu être rattaché à votre compte.");
+                                }
+                            } catch (claimError) {
+                                window.alert("Votre compte est créé, mais le rattachement du signalement a échoué. Contactez le support pour obtenir de l'aide.");
+                            }
+                        }
                         localStorage.setItem("userinfo", JSON.stringify(data_user.data));
                         localStorage.setItem("user", JSON.stringify(data_user.data));
+                        if (data.sessionToken) {
+                            localStorage.setItem("sessionToken", data.sessionToken);
+                        }
                         navigate("/home");
                     }
                 }
@@ -109,7 +134,7 @@ export function Inscription() {
             }
         } catch (err) {
             console.error(err);
-            setErrors({...errors, message: "Une erreur s'est produite" });
+            setErrors({...errors, message: "Impossible de joindre le serveur. Vérifiez votre connexion." });
         }
         setLoaderVisible(false);
     }
@@ -172,11 +197,23 @@ export function Inscription() {
 
                     <p style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "24px"}} class="auth-footer">
                         <label class="checkbox-label">
-                            <input type="checkbox" required />
+                            <input
+                                type="checkbox"
+                                required
+                                checked={termsAccepted}
+                                onChange={(event) => setTermsAccepted(event.target.checked)}
+                            />
                             <span>J'accepte les <a href="/condition" target="_blank">conditions d'utilisation</a> et <a href="/confidentialite" target="_blank">la politique de confidentialité</a>.</span>
                         </label>
                     </p>
-                    <Button label={"Créer mon compte"} type={"submit"} variant={"primary"} size="block" loader={loaderVisible} />
+                    <Button
+                        label={"Créer mon compte"}
+                        type={"submit"}
+                        variant={"primary"}
+                        size="block"
+                        loader={loaderVisible}
+                        disabled={!termsAccepted}
+                    />
                     <p className="auth-footer" style={{textAlign: "center", marginTop: "24px"}}>Vous avez déjà un compte ? <a href="/">Connectez-vous</a></p>
                     <p className="auth-footer" style={{textAlign: "center", marginTop: "24px"}}>Vous préférez signaler sans compte ? <a href="/signaler">Signaler</a></p><p className="auth-footer" style={{textAlign: "center", marginTop: "24px"}}>Vous êtes une organisation ou un professionnel ? <a href="/rejoindre">Rejoignez-nous</a></p>
                 </form>

@@ -48,6 +48,7 @@ export function Login() {
       if (data.success && data.data) {
         localStorage.setItem("userinfo", JSON.stringify(data.data));
         localStorage.setItem("user", JSON.stringify(data.data));
+        if (data.sessionToken) localStorage.setItem("sessionToken", data.sessionToken);
         if (data.data?.isadmin) {
           navigate("/admin");
         } else {
@@ -269,7 +270,7 @@ export function Login() {
           </div>
 
           <Button
-            label="Se connecter à l'espace de gestion"
+            label="Se connecter à Haki"
             type="submit"
             variant="primary"
             size="block"
@@ -306,7 +307,7 @@ export function Login() {
             </span>
           </div>
           <Button
-            label="Rejoindre HAKI"
+            label="Créer un compte"
             type="button"
             variant="secondary"
             size="block"

@@ -9,6 +9,11 @@ export function AdminUtilisateurs({}) {
     const [searchTerm, setSearchTerm] = useState("");
     const [activeTab, setActiveTab] = useState("all");
     const [feedbackMsg, setFeedbackMsg] = useState("");
+    const [showFeedbackForm, setShowFeedbackForm] = useState(false);
+    const [feedbackForm, setFeedbackForm] = useState({ subject: "", message: "" });
+    const [sendingFeedback, setSendingFeedback] = useState(false);
+    const [admin] = useState(() => JSON.parse(localStorage.getItem("userinfo") || "{}"));
+    const [loadError, setLoadError] = useState("");
     const link = process.env.REACT_APP_LINK;
 
     const loadUsers = async () => {
@@ -18,37 +23,97 @@ export function AdminUtilisateurs({}) {
             const data = await res.json();
             if (data.status === "success" && Array.isArray(data.data)) {
                 setUsers(data.data);
+                setLoadError("");
+            } else {
+                setLoadError(data.message || "Impossible de charger les comptes.");
             }
         } catch (err) {
-            console.log(err);
+            setLoadError("Impossible de joindre le serveur pour charger les comptes.");
         }
         setLoaderVisible(false);
     };
 
     const toggleUserStatus = async (user, targetState = null) => {
         const nextState = targetState || (user.etat === "actif" ? "inactif" : "actif");
-        const actionLabel = nextState === "actif" ? "activer et valider" : "désactiver";
-        if (!window.confirm(`Voulez-vous ${actionLabel} le compte de "${user.nom} ${user.prenom || ''}" ? Une notification et un e-mail lui seront automatiquement envoyés.`)) return;
+        const actionLabel = nextState === "actif" ? "activer et valider" : nextState === "refuse" ? "rejeter" : "suspendre";
+        const answer = nextState === "actif" ? "" : window.prompt("Motif à communiquer à l'utilisateur (facultatif) :");
+        if (answer === null) return;
+        const messageExplication = answer;
+        const adminPassword = window.prompt("Confirmez votre mot de passe administrateur :");
+        if (adminPassword === null) return;
+        if (!window.confirm(`Voulez-vous ${actionLabel} le compte de "${user.nom} ${user.prenom || ''}" ? Une notification et un e-mail lui seront envoyés.`)) return;
 
         setLoaderVisible(true);
         try {
             const res = await fetch(`${link}/user/status`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ userid: user.userid, etat: nextState })
+                body: JSON.stringify({ userid: user.userid, etat: nextState, messageExplication, adminUserid: admin.userid, adminPassword })
             });
             const data = await res.json();
             if (data.success || data.status === "success") {
-                setFeedbackMsg(nextState === "actif" ? `✓ Compte de ${user.nom} validé avec succès ! Notification envoyée.` : `Compte de ${user.nom} désactivé.`);
+                setFeedbackMsg(nextState === "actif" ? `Compte de ${user.nom} validé avec succès.` : nextState === "refuse" ? `Demande de ${user.nom} rejetée.` : `Compte de ${user.nom} suspendu.`);
                 setTimeout(() => setFeedbackMsg(""), 6000);
-                loadUsers();
+                await loadUsers();
             } else {
                 alert(data.message || "Erreur lors de la mise à jour");
             }
         } catch (err) {
-            console.log(err);
+            alert("Erreur réseau lors de la mise à jour du compte.");
         }
         setLoaderVisible(false);
+    };
+
+    const deleteUser = async (user) => {
+        if (!window.confirm(`Supprimer définitivement le compte de ${user.nom} ${user.prenom || ""} ? Cette action est irréversible.`)) return;
+        const adminPassword = window.prompt("Confirmez votre mot de passe administrateur :");
+        if (adminPassword === null) return;
+        setLoaderVisible(true);
+        try {
+            const response = await fetch(`${link}/users/${user.userid}`, {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ adminUserid: admin.userid, adminPassword }),
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+                alert(result.message || "Impossible de supprimer ce compte.");
+            } else {
+                setFeedbackMsg(`Compte de ${user.nom} supprimé.`);
+                await loadUsers();
+            }
+        } catch (error) {
+            alert("Erreur réseau lors de la suppression du compte.");
+        } finally {
+            setLoaderVisible(false);
+        }
+    };
+
+    const sendFeedbackRequest = async (event) => {
+        event.preventDefault();
+        if (!feedbackForm.subject.trim() || !feedbackForm.message.trim()) return;
+        const adminPassword = window.prompt("Confirmez votre mot de passe administrateur pour envoyer cet e-mail collectif :");
+        if (adminPassword === null) return;
+        setSendingFeedback(true);
+        try {
+            const response = await fetch(`${link}/admin/request-feedback`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...feedbackForm, adminUserid: admin.userid, adminPassword }),
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+                alert(result.message || "L'envoi de la demande d'avis a échoué.");
+                return;
+            }
+            setFeedbackMsg(result.message || `Demande d'avis envoyée à ${result.data.sent} utilisateur(s).`);
+            setFeedbackForm({ subject: "", message: "" });
+            setShowFeedbackForm(false);
+        } catch (error) {
+            alert("Erreur réseau lors de l'envoi de la demande d'avis.");
+        } finally {
+            setSendingFeedback(false);
+        }
     };
 
     useEffect(() => {
@@ -63,7 +128,7 @@ export function AdminUtilisateurs({}) {
             if (activeTab === "main" && u.type !== "main") return false;
             if (activeTab === "second" && u.type !== "second") return false;
             if (activeTab === "actif" && u.etat !== "actif") return false;
-            if (activeTab === "inactif" && u.etat !== "inactif" && u.etat !== "désactivé") return false;
+            if (activeTab === "inactif" && !["inactif", "désactivé", "refuse"].includes(u.etat)) return false;
 
             if (searchTerm.trim() !== "") {
                 const term = searchTerm.toLowerCase();
@@ -83,6 +148,11 @@ export function AdminUtilisateurs({}) {
             {loaderVisible && <Loader />}
 
             <div style={{ padding: "15px 20px" }}>
+                {loadError && (
+                    <div className="alert alert-error" role="alert" style={{ marginBottom: "16px" }}>
+                        {loadError}
+                    </div>
+                )}
                 {feedbackMsg && (
                     <div style={{ background: "#dcfce7", color: "#166534", padding: "12px 16px", borderRadius: "8px", border: "1px solid #bbf7d0", marginBottom: "16px", display: "flex", alignItems: "center", gap: "8px", fontWeight: 600 }}>
                         <i className="fa-solid fa-circle-check"></i>
@@ -133,6 +203,13 @@ export function AdminUtilisateurs({}) {
                         >
                             Actifs ({users.filter(u => u.etat === "actif").length})
                         </button>
+                        <button
+                            type="button"
+                            className={`chip ${activeTab === "inactif" ? "active" : ""}`}
+                            onClick={() => setActiveTab("inactif")}
+                        >
+                            Suspendus / rejetés ({users.filter(u => ["inactif", "désactivé", "refuse"].includes(u.etat)).length})
+                        </button>
                     </div>
 
                     <div style={{ width: "260px" }}>
@@ -145,7 +222,55 @@ export function AdminUtilisateurs({}) {
                             style={{ padding: "8px 14px", fontSize: "0.85rem" }}
                         />
                     </div>
+                    <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setShowFeedbackForm(true)}
+                    >
+                        <i className="fa-solid fa-comment-dots" style={{ marginRight: "6px" }}></i>
+                        Demander l'avis des utilisateurs
+                    </button>
                 </div>
+
+                {showFeedbackForm && (
+                    <form
+                        className="card"
+                        onSubmit={sendFeedbackRequest}
+                        style={{ marginBottom: "16px", maxWidth: "720px" }}
+                    >
+                        <h3>Rédiger une demande d'avis</h3>
+                        <label className="form-group">
+                            <span>Objet</span>
+                            <input
+                                className="form-control"
+                                required
+                                value={feedbackForm.subject}
+                                onChange={(event) => setFeedbackForm({ ...feedbackForm, subject: event.target.value })}
+                            />
+                        </label>
+                        <label className="form-group">
+                            <span>Message</span>
+                            <textarea
+                                className="form-control"
+                                rows="5"
+                                required
+                                value={feedbackForm.message}
+                                onChange={(event) => setFeedbackForm({ ...feedbackForm, message: event.target.value })}
+                            />
+                        </label>
+                        <p style={{ color: "var(--text-muted)", fontSize: "0.82rem" }}>
+                            Le message sera envoyé par e-mail aux utilisateurs actifs disposant d’une adresse e-mail.
+                        </p>
+                        <div style={{ display: "flex", gap: "8px" }}>
+                            <button type="submit" className="btn btn-primary btn-sm" disabled={sendingFeedback}>
+                                {sendingFeedback ? "Envoi..." : "Envoyer la demande"}
+                            </button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowFeedbackForm(false)}>
+                                Annuler
+                            </button>
+                        </div>
+                    </form>
+                )}
 
                 <div className="table-responsive-wrapper" style={{ margin: 0, background: "white", borderRadius: "var(--radius-md)", border: "1px solid var(--border-color)" }}>
                     {filteredUsers.length > 0 ? (
@@ -233,11 +358,11 @@ export function AdminUtilisateurs({}) {
                                                             <button
                                                                 type="button"
                                                                 className="btn btn-secondary btn-sm"
-                                                                onClick={() => toggleUserStatus(u, "inactif")}
-                                                                title="Refuser"
+                                                                onClick={() => toggleUserStatus(u, "refuse")}
+                                                                title="Rejeter la demande"
                                                                 style={{ padding: "4px 8px", fontSize: "0.75rem", color: "#dc2626" }}
                                                             >
-                                                                <i className="fa-solid fa-xmark"></i>
+                                                                <i className="fa-solid fa-xmark" style={{ marginRight: "4px" }}></i> Rejeter
                                                             </button>
                                                         </>
                                                     ) : isActif ? (
@@ -261,6 +386,17 @@ export function AdminUtilisateurs({}) {
                                                             <i className="fa-solid fa-check" style={{ marginRight: "4px" }}></i> Activer
                                                         </button>
                                                     )}
+                                                    {(u.etat !== "actif" || u.isadmin === true) && (
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-secondary btn-sm"
+                                                            onClick={() => deleteUser(u)}
+                                                            title="Supprimer le compte"
+                                                            style={{ padding: "4px 8px", fontSize: "0.75rem", color: "#dc2626" }}
+                                                        >
+                                                            <i className="fa-solid fa-trash" style={{ marginRight: "4px" }}></i> Supprimer
+                                                        </button>
+                                                    )}
                                                 </div>
                                             </td>
                                         </tr>
@@ -280,4 +416,3 @@ export function AdminUtilisateurs({}) {
         </div>
     );
 }
-

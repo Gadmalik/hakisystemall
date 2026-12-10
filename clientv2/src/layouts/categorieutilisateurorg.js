@@ -394,6 +394,11 @@ export function CategorieUtilisateurOrg({}) {
                                 <div className="chip-group" style={{ display: "flex", flexWrap: "wrap", gap: "6px", maxHeight: "200px", overflowY: "auto", padding: "4px 0" }}>
                                     {fonctionnalites.map((fonctionnalite) => {
                                         const isSelected = categorieutilisateurorg.fonctionnalites?.includes(fonctionnalite.fonctionnaliteid);
+                                        const permissionTitle = fonctionnalite.route === "/categorieutilisateur"
+                                            ? "Gestion des rôles du compte principal"
+                                            : fonctionnalite.route === "/categorieutilisateurorg"
+                                                ? "Gestion des rôles des membres de l’organisation"
+                                                : fonctionnalite.designation;
                                         return (
                                             <button
                                                 key={fonctionnalite.fonctionnaliteid}
@@ -410,7 +415,14 @@ export function CategorieUtilisateurOrg({}) {
                                                 }}
                                             >
                                                 <i className={`fas fa-${isSelected ? "check" : "plus"}`} style={{ fontSize: "0.7rem" }}></i>
-                                                {fonctionnalite.designation}
+                                                <span title={fonctionnalite.route || ""}>
+                                                    {permissionTitle}
+                                                    {permissionTitle !== fonctionnalite.designation && (
+                                                        <small style={{ display: "block", opacity: 0.75 }}>
+                                                            {fonctionnalite.description}
+                                                        </small>
+                                                    )}
+                                                </span>
                                             </button>
                                         );
                                     })}

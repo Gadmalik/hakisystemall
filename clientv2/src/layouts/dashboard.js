@@ -374,6 +374,15 @@ export function Dashboard({}) {
                             <i className="fa-solid fa-plus"></i> Déclarer un incident
                         </button>
 
+                        <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => navigate("/home/mes-signalements")}
+                            style={{ display: "flex", alignItems: "center", gap: "6px" }}
+                        >
+                            <i className="fa-solid fa-inbox"></i> Mes signalements déposés
+                        </button>
+
                         {hasSignalement && (
                             <button
                                 type="button"
@@ -407,14 +416,6 @@ export function Dashboard({}) {
                             </button>
                         )}
 
-                        <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => navigate("/home/parametres")}
-                            style={{ display: "flex", alignItems: "center", gap: "6px" }}
-                        >
-                            <i className="fa-solid fa-gear"></i> Paramètres
-                        </button>
                     </div>
                 </div>
 

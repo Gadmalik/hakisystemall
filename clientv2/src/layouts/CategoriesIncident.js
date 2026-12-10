@@ -101,6 +101,32 @@ export function CategoriesIncident({}) {
         }
     };
 
+    const deleteCategory = async (category) => {
+        if (!window.confirm(`Supprimer le domaine « ${category.designation} » ?`)) return;
+        const admin = JSON.parse(localStorage.getItem("userinfo") || "{}");
+        const adminPassword = window.prompt("Confirmez votre mot de passe administrateur :");
+        if (adminPassword === null) return;
+        setActionLoader(true);
+        try {
+            const response = await fetch(`${link}/categorie_incident/${category.categorie_id}`, {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ adminUserid: admin.userid, adminPassword }),
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+                alert(result.message || "Impossible de supprimer ce domaine.");
+                return;
+            }
+            setSuccessMsg("Domaine supprimé avec succès.");
+            await loadCategories();
+        } catch (error) {
+            alert("Erreur réseau lors de la suppression du domaine.");
+        } finally {
+            setActionLoader(false);
+        }
+    };
+
     useEffect(() => {
         loadCategories();
     }, []);
@@ -200,6 +226,15 @@ export function CategoriesIncident({}) {
                                                             style={{ padding: "4px 8px", fontSize: "0.75rem", color: isActif ? "#dc2626" : "#16a34a" }}
                                                         >
                                                             <i className={`fa-solid fa-${isActif ? "ban" : "check"}`}></i>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-secondary btn-sm"
+                                                            onClick={() => deleteCategory(cat)}
+                                                            title="Supprimer le domaine"
+                                                            style={{ padding: "4px 8px", fontSize: "0.75rem", color: "#dc2626" }}
+                                                        >
+                                                            <i className="fa-solid fa-trash"></i>
                                                         </button>
                                                     </div>
                                                 </td>
@@ -328,4 +363,3 @@ export function CategoriesIncident({}) {
         </div>
     );
 }
-

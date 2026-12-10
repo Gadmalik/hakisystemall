@@ -1,11 +1,13 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Badge, Button, Loader } from "../components/minicomp";
+import { ChatPanel } from "../components/ChatPanel";
 
 export function SuivieDossier() {
     const link = process.env.REACT_APP_LINK || "http://localhost:5001";
     const navigate = useNavigate();
-    const [code, setCode] = useState("");
+    const [searchParams] = useSearchParams();
+    const [code, setCode] = useState(searchParams.get("code") || "");
     const [loading, setLoading] = useState(false);
     const [signalement, setSignalement] = useState(null);
     const [searched, setSearched] = useState(false);
@@ -36,6 +38,15 @@ export function SuivieDossier() {
         }
         setLoading(false);
     };
+
+    useEffect(() => {
+        const paramCode = searchParams.get("code");
+        if (paramCode && paramCode.trim()) {
+            setCode(paramCode.trim().toUpperCase());
+            loadSignalement(paramCode.trim().toUpperCase());
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const handleKeyDown = (e) => {
         if (e.key === "Enter") {
@@ -291,6 +302,25 @@ export function SuivieDossier() {
                         </div>
                     </div>
 
+                    {/* Discussion sécurisée avec l'équipe / organisation */}
+                    <div className="kpi-card" style={{ marginBottom: "20px", background: "white", padding: 0, overflow: "hidden" }}>
+                        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border-color)", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                            <h4 style={{ fontSize: "1.05rem", fontWeight: "700", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                                <i className="fa-solid fa-comments" style={{ color: "var(--primary)" }}></i>
+                                Discussion directe avec l'organisation
+                            </h4>
+                            <span style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>
+                                Accès sécurisé via votre code {signalement.code_unique}
+                            </span>
+                        </div>
+                        <ChatPanel
+                            incidentId={signalement.id_incident}
+                            trackingCode={signalement.code_unique}
+                            embedded={true}
+                            showOpenDossierLink={false}
+                        />
+                    </div>
+
                     {/* Actions */}
                     <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", justifyContent: "center" }}>
                         <Button
@@ -312,7 +342,7 @@ export function SuivieDossier() {
             )}
 
             <div style={{ textAlign: "center", marginTop: "32px" }}>
-                <a href="/" className="btn btn-ghost btn-sm" style={{ color: "var(--text-muted)" }}>
+                <a href="https://hakisystem.net" className="btn btn-ghost btn-sm" style={{ color: "var(--text-muted)" }}>
                     <i className="fa-solid fa-arrow-left" style={{ marginRight: "6px" }}></i>
                     Retour à l'accueil
                 </a>

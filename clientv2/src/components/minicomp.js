@@ -61,8 +61,8 @@ export function Uploader({label, onChange, value, disable, id, accept, multiple}
     </div>
 }
 
-export function Button({label, onClick, type, size="sm", variant, loader, icone}){
-    return <button class={`btn btn-${variant} btn-${size}`} onClick={onClick} disabled={loader} type={type}><i className={`fas fa-${loader ? "spinner fa-spin" : icone ? icone : " hidden"}`} style={{paddingRight: "5px", fontSize: "0.8rem"}} /> {label}</button>
+export function Button({label, onClick, type, size="sm", variant, loader, icone, disabled = false, style}){
+    return <button class={`btn btn-${variant} btn-${size}`} onClick={onClick} disabled={loader || disabled} type={type} style={style}><i className={`fas fa-${loader ? "spinner fa-spin" : icone ? icone : " hidden"}`} style={{paddingRight: "5px", fontSize: "0.8rem"}} /> {label}</button>
 }
 
 export function Logo({size=30}){
@@ -108,10 +108,13 @@ export function Loader(){
     )
 }
 
-export function MenuItem({icone, title, active, onClick, link}){
+export function MenuItem({icone, title, active, onClick, link, badge = 0}){
     return (<a class={`${active ? "active" : ""}`} onClick={onClick}>
                     <i className={`fas fa-${icone}`}></i>
                     <span>{title}</span>
+                    {badge > 0 && (
+                        <span className="nav-unread-badge">{badge > 99 ? "99+" : badge}</span>
+                    )}
                 </a>)
 }
 

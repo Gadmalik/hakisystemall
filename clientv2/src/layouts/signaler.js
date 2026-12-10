@@ -15,10 +15,18 @@ export function Signaler() {
         lieu: "",
         annexes: [],
         genre: "N",
-        trancheage: 2,
+        trancheAgeDetail: "",
+        responsableInforme: "",
         contact: "",
         iscontact: false
     });
+    const user = (() => {
+        try {
+            return JSON.parse(localStorage.getItem("userinfo") || "null");
+        } catch {
+            return null;
+        }
+    })();
 
     const [createdSignalement, setCreatedSignalement] = useState(null);
     const [visibleLoader, setVisibleLoader] = useState(false);
@@ -85,6 +93,10 @@ export function Signaler() {
             setError("Veuillez renseigner la date de l'événement.");
             return;
         }
+        if (!signalement.responsableInforme) {
+            setError("Veuillez indiquer si le responsable est au courant, ou sélectionner « Je ne sais pas ».");
+            return;
+        }
         if (signalement.iscontact && !signalement.contact.trim()) {
             setError("Vous avez demandé à être contacté(e) : veuillez renseigner un email ou numéro de téléphone.");
             return;
@@ -98,7 +110,21 @@ export function Signaler() {
             formData.append("date", signalement.date);
             formData.append("lieu", signalement.lieu);
             formData.append("genre", signalement.genre || "N");
-            formData.append("trancheage", signalement.trancheage || "");
+            const ageGroup = signalement.trancheAgeDetail.startsWith("0-") ||
+                ["6-11", "12-14", "15-17"].includes(signalement.trancheAgeDetail)
+                ? 1
+                : signalement.trancheAgeDetail === "18-25"
+                    ? 2
+                    : signalement.trancheAgeDetail === "26-35"
+                        ? 3
+                        : signalement.trancheAgeDetail === "36-50"
+                            ? 4
+                            : signalement.trancheAgeDetail === "51+"
+                                ? 5
+                                : "";
+            formData.append("trancheage", ageGroup);
+            formData.append("trancheAgeDetail", signalement.trancheAgeDetail);
+            formData.append("responsableInforme", signalement.responsableInforme);
             formData.append("contact", signalement.iscontact ? signalement.contact : "");
             formData.append("iscontact", String(signalement.iscontact));
 
@@ -108,8 +134,12 @@ export function Signaler() {
                 });
             }
 
-            const response = await fetch(`${link}/incident`, {
+            const sessionToken = localStorage.getItem("sessionToken");
+            const response = await fetch(user?.userid ? `${link}/account/incidents` : `${link}/incident`, {
                 method: "POST",
+                headers: user?.userid && sessionToken
+                    ? { Authorization: `Bearer ${sessionToken}` }
+                    : {},
                 body: formData
             });
 
@@ -134,6 +164,18 @@ export function Signaler() {
             setCopied(true);
             setTimeout(() => setCopied(false), 4000);
         }
+    };
+
+    const handleNextStep = () => {
+        if (user?.userid) {
+            navigate("/home/mes-signalements");
+            return;
+        }
+        localStorage.setItem("pendingIncidentClaim", JSON.stringify({
+            incidentid: createdSignalement.id_incident,
+            code_unique: createdSignalement.code_unique,
+        }));
+        navigate("/inscription");
     };
 
     return (
@@ -313,22 +355,48 @@ export function Signaler() {
                                     </label>
                                     <div className="chip-group">
                                         {[
-                                            { id: 1, label: "-18 ans" },
-                                            { id: 2, label: "18-25" },
-                                            { id: 3, label: "25-35" },
-                                            { id: 4, label: "35-50" },
-                                            { id: 5, label: "50+" }
+                                            { id: "0-5", label: "0-5 ans" },
+                                            { id: "6-11", label: "6-11 ans" },
+                                            { id: "12-14", label: "12-14 ans" },
+                                            { id: "15-17", label: "15-17 ans" },
+                                            { id: "18-25", label: "18-25 ans" },
+                                            { id: "26-35", label: "26-35 ans" },
+                                            { id: "36-50", label: "36-50 ans" },
+                                            { id: "51+", label: "51 ans et plus" },
+                                            { id: "non-precise", label: "Non précisé" },
                                         ].map((t) => (
                                             <button
                                                 key={t.id}
                                                 type="button"
-                                                className={`chip ${signalement.trancheage === t.id ? "active" : ""}`}
-                                                onClick={() => setSignalement({ ...signalement, trancheage: t.id })}
+                                                className={`chip ${signalement.trancheAgeDetail === t.id ? "active" : ""}`}
+                                                onClick={() => setSignalement({ ...signalement, trancheAgeDetail: t.id === "non-precise" ? "" : t.id })}
                                             >
                                                 {t.label}
                                             </button>
                                         ))}
                                     </div>
+                                </div>
+                            </div>
+
+                            <div style={{ marginBottom: "24px" }}>
+                                <label style={{ display: "block", fontWeight: "700", fontSize: "0.9rem", marginBottom: "6px" }}>
+                                    Le responsable est-il au courant de la situation ?
+                                </label>
+                                <div className="chip-group">
+                                    {[
+                                        { value: "oui", label: "Oui" },
+                                        { value: "non", label: "Non" },
+                                        { value: "inconnu", label: "Je ne sais pas" },
+                                    ].map((answer) => (
+                                        <button
+                                            key={answer.value}
+                                            type="button"
+                                            className={`chip ${signalement.responsableInforme === answer.value ? "active" : ""}`}
+                                            onClick={() => setSignalement({ ...signalement, responsableInforme: answer.value })}
+                                        >
+                                            {answer.label}
+                                        </button>
+                                    ))}
                                 </div>
                             </div>
 
@@ -341,7 +409,9 @@ export function Signaler() {
                                             Souhaitez-vous être contacté(e) par une structure d'aide ?
                                         </strong>
                                         <p style={{ fontSize: "0.82rem", color: "#15803d", margin: 0 }}>
-                                            Si désactivé, vous restez à 100% anonyme et suivez l'avancement uniquement avec votre code secret de suivi.
+                                            {user?.userid
+                                                ? "Votre signalement sera associé à votre compte. Seuls les gestionnaires habilités pourront consulter les informations nécessaires à son traitement."
+                                                : "Si désactivé, votre identité n'est pas demandée. Vous pourrez suivre l'avancement uniquement avec votre code secret."}
                                         </p>
                                     </div>
                                     <Switch
@@ -438,11 +508,18 @@ export function Signaler() {
                                 onClick={handleCopyCode}
                             />
                             <Button
-                                label="Suivre ce dossier immédiatement"
+                                label="Suivre & discuter sur ce dossier"
                                 variant="secondary"
                                 size="md"
-                                icone="route"
-                                onClick={() => navigate("/suiviedossier")}
+                                icone="comments"
+                                onClick={() => navigate(`/suiviedossier?code=${encodeURIComponent(createdSignalement?.code_unique || "")}`)}
+                            />
+                            <Button
+                                label={user?.userid ? "Voir mes signalements" : "Créer un compte pour suivre mes signalements"}
+                                variant="outline"
+                                size="md"
+                                icone="user-plus"
+                                onClick={handleNextStep}
                             />
                             <Button
                                 label="Imprimer le récépissé"
@@ -461,7 +538,8 @@ export function Signaler() {
                                         lieu: "",
                                         annexes: [],
                                         genre: "N",
-                                        trancheage: 2,
+                                        trancheAgeDetail: "",
+                                        responsableInforme: "",
                                         contact: "",
                                         iscontact: false
                                     });

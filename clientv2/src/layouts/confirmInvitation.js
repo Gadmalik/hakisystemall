@@ -112,6 +112,9 @@ export function ConfirmInvitation() {
                 if (data.data) {
                     const savedUser = data.data.user || data.data;
                     localStorage.setItem("userinfo", JSON.stringify(savedUser));
+                    if (data.sessionToken) {
+                        localStorage.setItem("sessionToken", data.sessionToken);
+                    }
                 }
 
                 setTimeout(() => {

@@ -113,12 +113,12 @@ export function LandingPage({}){
             <div class="alert alert-info" style={{marginTop: "20px"}}>
                 <i class="fa-solid fa-circle-info" style={{fontSize: "1.1rem"}}></i>
                 <div>
-                    <strong>Une question ?</strong> Si vous n'avez pas reçu de confirmation sous 48h, contactez notre support à <a href="mailto:support@hak-system.org" style={{color: "var(--status-new-text)", fontWeight: "600"}}>support@hak-system.org</a>
+                    <strong>Une question ?</strong> Si vous n'avez pas reçu de confirmation sous 48h, contactez notre support à <a href="mailto:infos.taasisi@gmail.com" style={{color: "var(--status-new-text)", fontWeight: "600"}}>infos.taasisi@gmail.com</a>
                 </div>
             </div>
 
             <div style={{textAlign: "center", marginTop: "24px"}}>
-                <a href="#" class="btn btn-ghost btn-sm">
+                <a href="https://hakisystem.net" class="btn btn-ghost btn-sm">
                     <i class="fa-solid fa-arrow-left" style={{marginRight: "6px"}}></i>
                     Retour à l'accueil
                 </a>

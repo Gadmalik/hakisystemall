@@ -1,7 +1,8 @@
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { Login } from './layouts/login';
 import './style.css';
 import './chatbot.css';
+import './discussions.css';
 import { Home } from './layouts/home';
 import { Dashboard } from './layouts/dashboard';
 import { Signalement } from './layouts/signalement';
@@ -28,6 +29,10 @@ import { AdminUtilisateurs } from './layouts/AdminUtilisateurs';
 import { CategoriesIncident } from './layouts/CategoriesIncident';
 import { MailsManager } from './layouts/MailsManager';
 import { ConfirmInvitation } from './layouts/confirmInvitation';
+import { Articles } from './layouts/Articles';
+import { MagicLogin } from './layouts/MagicLogin';
+import { MesSignalements } from './layouts/MesSignalements';
+import { Discussions } from './layouts/Discussions';
 // import { Articles } from '../../client/src/layout/Articles';
 
 function App() {
@@ -46,7 +51,9 @@ function App() {
           <Route path="categorieutilisateurorg" element={<CategorieUtilisateurOrg />} />
           <Route path="utilisateurorg" element={<UtilisateurOrg />} />
           <Route path="parametres" element={<Settings />} />
-          {/* <Route path="articles" element={<Articles />} /> */}
+          <Route path="articles" element={<Articles />} />
+          <Route path="mes-signalements" element={<MesSignalements />} />
+          <Route path="discussions" element={<Discussions />} />
         </Route>
         <Route path="/admin" element={<HomeAdmin />} >
           <Route index element={<AdminDashboard />} />
@@ -67,6 +74,8 @@ function App() {
         <Route path="/suiviedossier" element={<SuivieDossier />} />
         <Route path="/confirm-invitation/:code/:email" element={<ConfirmInvitation />} />
         <Route path="/confirm-invitation" element={<ConfirmInvitation />} />
+        <Route path="/articles" element={<Articles />} />
+        <Route path="/access/:token" element={<MagicLogin />} />
       </Routes>
     </BrowserRouter>
   );
