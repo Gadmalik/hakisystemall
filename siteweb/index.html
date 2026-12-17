@@ -439,9 +439,11 @@
       backdrop-filter: blur(20px);
       display: flex;
       flex-direction: column;
-      justify-content: center;
+      justify-content: flex-start;
       align-items: center;
       gap: 8px;
+      overflow-y: auto;
+      padding: 74px 18px 30px;
       opacity: 0;
       visibility: hidden;
       transition: .4s ease;
@@ -510,6 +512,48 @@
     .mobile-menu.open .btn {
       opacity: 1;
       transform: translateY(0)
+    }
+
+    .mobile-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      width: min(360px, 100%);
+      margin-top: 12px;
+    }
+
+    .mobile-menu .mobile-actions .btn {
+      width: 100%;
+      min-height: 52px;
+      margin: 0;
+      padding: 14px 18px;
+      border-radius: 12px;
+      font-size: .95rem;
+    }
+
+    .mobile-menu .mobile-actions .btn-primary {
+      color: #fff;
+    }
+
+    @media(max-width:1500px) {
+      .nav-links {
+        display: none
+      }
+
+      .burger {
+        display: grid
+      }
+    }
+
+    @media(max-width:1200px) {
+      .nav-links,
+      .nav-cta .btn {
+        display: none
+      }
+
+      .burger {
+        display: grid
+      }
     }
 
     /* ============ HERO ============ */
@@ -2101,6 +2145,10 @@
 
       <div class="nav-cta">
         <a href="https://app.hakisystem.net/signaler" class="btn btn-ghost">Signaler</a>
+        <a href="https://app.hakisystem.net/suiviedossier" class="btn btn-ghost">
+          <i class="fa-solid fa-route"></i>
+          Suivre mon dossier
+        </a>
         <a href="https://app.hakisystem.net" class="btn btn-primary">
           <i class="fa-solid fa-user"></i>
           Se connecter
@@ -2120,7 +2168,20 @@
     <a href="#education">Éducation</a>
     <a href="#faq">FAQ</a>
     <a href="#contact">Contact</a>
-    <a href="https://app.hakisystem.net" class="btn btn-primary">Se connecter</a>
+    <div class="mobile-actions">
+      <a href="https://app.hakisystem.net/signaler" class="btn btn-ghost nav-action">
+        <i class="fa-solid fa-shield-halved"></i>
+        Signaler
+      </a>
+      <a href="https://app.hakisystem.net/suiviedossier" class="btn btn-ghost nav-action">
+        <i class="fa-solid fa-route"></i>
+        Suivre mon dossier
+      </a>
+      <a href="https://app.hakisystem.net" class="btn btn-primary nav-action">
+        <i class="fa-solid fa-user"></i>
+        Se connecter
+      </a>
+    </div>
   </div>
 
   <!-- ================= HERO ================= -->
@@ -2640,20 +2701,9 @@
             <span class="plus"><i class="fa-solid fa-plus"></i></span>
           </button>
           <div class="faq-a">
-            <p>Jamais sans votre consentement explicite. Les données transmises aux autorités compétentes le sont
-              uniquement dans le cadre du traitement de votre dossier, et toujours de manière anonymisée lorsque vous
-              avez choisi ce mode.</p>
-          </div>
-        </div>
-
-        <div class="faq">
-          <button class="faq-q">
-            L'application fonctionne-t-elle hors connexion ?
-            <span class="plus"><i class="fa-solid fa-plus"></i></span>
-          </button>
-          <div class="faq-a">
-            <p>Oui. Vous pouvez rédiger votre signalement et joindre vos preuves hors ligne. Tout sera synchronisé et
-              chiffré automatiquement dès que votre connexion sera rétablie.</p>
+            <p>Jamais sans votre consentement explicite. Les données transmises aux organismes compétents le sont 
+              uniquement dans le cadre du traitement de votre dossier, et toujours de manière anonymisée lorsque 
+              vous avez choisi ce mode.</p>
           </div>
         </div>
       </div>
@@ -2764,16 +2814,13 @@
           <p>La plateforme qui rapproche les citoyens de la justice : dénonciation sécurisée, suivi de dossier,
             accompagnement et éducation.</p>
           <div class="socials">
-            <a href="#" aria-label="Facebook">
+            <a href="https://www.facebook.com/profile.php?id=61596943654075" aria-label="Facebook">
               <i class="fa-brands fa-facebook-f"></i>
             </a>
-            <a href="#" aria-label="X">
-              <i class="fa-brands fa-x-twitter"></i>
+            <a href="https://whatsapp.com/channel/0029VbDYwt9DuMRgGt1NBF2h" aria-label="Whatsapp">
+              <i class="fa-brands fa-whatsapp"></i>
             </a>
-            <a href="#" aria-label="LinkedIn">
-              <i class="fa-brands fa-linkedin-in"></i>
-            </a>
-            <a href="#" aria-label="Instagram">
+            <a href="https://www.instagram.com/haki.system" aria-label="Instagram">
               <i class="fa-brands fa-instagram"></i>
             </a>
           </div>

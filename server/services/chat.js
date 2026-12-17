@@ -1,6 +1,5 @@
 import pool from "../db.js";
 import { SendNotification } from "./notification.js";
-import { getUtilisateursByDomaines } from "./organisation.js";
 
 let tablesEnsured = false;
 
@@ -34,6 +33,12 @@ export async function ensureChatTables() {
       last_read_message_id BIGINT NOT NULL DEFAULT 0,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE (incidentid, viewer_key)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS signalement_chat_consents (
+      incidentid INTEGER PRIMARY KEY REFERENCES incident(id_incident) ON DELETE CASCADE,
+      enabled_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `);
   tablesEnsured = true;
@@ -111,15 +116,18 @@ export async function getUserChatContext(userid) {
   const isAdmin = Boolean(row.isadmin) || row.type === "admin";
   const isIntervenant = Boolean(
     isAdmin ||
-      organisationid ||
-      row.is_org_cat ||
-      row.type === "second" ||
-      domainIds.length > 0 ||
-      hasCaseAccess ||
-      (row.categorieutilisateurid && !row.isdefault),
+    organisationid ||
+    row.is_org_cat ||
+    row.type === "second" ||
+    domainIds.length > 0 ||
+    hasCaseAccess ||
+    (row.categorieutilisateurid && !row.isdefault),
   );
 
-  const fullName = [row.nom, row.prenom].filter(Boolean).join(" ").trim() || row.username || "Gestionnaire";
+  const fullName =
+    [row.nom, row.prenom].filter(Boolean).join(" ").trim() ||
+    row.username ||
+    "Gestionnaire";
 
   return {
     userid: row.userid,
@@ -173,6 +181,60 @@ async function getIncidentWithAttribution(incidentIdOrCode, byCode = false) {
   return res.rows[0] || null;
 }
 
+function isChatEligible(incident) {
+  const status = String(incident?.attribution_status || "")
+    .trim()
+    .toLowerCase();
+  return (
+    Boolean(incident?.attribuerid) &&
+    ["accepté", "accepte", "en cours"].includes(status)
+  );
+}
+
+export async function getChatConsentStatus({ incidentid, code }) {
+  await ensureChatTables();
+  const incident = await getIncidentWithAttribution(code?.trim(), true);
+  const codeMatches = Boolean(
+    incident &&
+    typeof code === "string" &&
+    incident.code_unique?.toUpperCase() === code.trim().toUpperCase(),
+  );
+  if (!codeMatches || Number(incident.id_incident) !== Number(incidentid)) {
+    return { success: false, status: 404, message: "Signalement introuvable." };
+  }
+
+  const eligible = isChatEligible(incident);
+  if (!eligible) {
+    return { success: true, eligible: false, enabled: false };
+  }
+
+  const consent = await pool.query(
+    "SELECT 1 FROM signalement_chat_consents WHERE incidentid = $1",
+    [incident.id_incident],
+  );
+  return { success: true, eligible: true, enabled: consent.rowCount > 0 };
+}
+
+export async function enableChatConsent({ incidentid, code }) {
+  const status = await getChatConsentStatus({ incidentid, code });
+  if (!status.success) return status;
+  if (!status.eligible) {
+    return {
+      success: false,
+      status: 403,
+      message:
+        "La discussion sera disponible après la prise en charge du dossier.",
+    };
+  }
+
+  await pool.query(
+    `INSERT INTO signalement_chat_consents (incidentid)
+     VALUES ($1) ON CONFLICT (incidentid) DO NOTHING`,
+    [incidentid],
+  );
+  return { success: true, enabled: true };
+}
+
 /**
  * Determine whether the caller (logged-in account and/or tracking code) can access a signalement chat.
  */
@@ -191,27 +253,71 @@ export async function canAccessIncidentChat({ incidentid, code, account }) {
     return { allowed: false, status: 404, message: "Signalement introuvable." };
   }
 
-  const normalizedCode = typeof code === "string" ? code.trim().toUpperCase() : "";
+  const normalizedCode =
+    typeof code === "string" ? code.trim().toUpperCase() : "";
   const codeMatches = Boolean(
-    normalizedCode && incident.code_unique && incident.code_unique.toUpperCase() === normalizedCode,
+    normalizedCode &&
+    incident.code_unique &&
+    incident.code_unique.toUpperCase() === normalizedCode,
   );
 
-  // 1. Authenticated user
+  if (!isChatEligible(incident)) {
+    return {
+      allowed: false,
+      status: 403,
+      message:
+        "La discussion sera disponible après la prise en charge du dossier.",
+    };
+  }
+
+  const consentRes = await pool.query(
+    "SELECT 1 FROM signalement_chat_consents WHERE incidentid = $1",
+    [incident.id_incident],
+  );
+  if (consentRes.rowCount === 0) {
+    return {
+      allowed: false,
+      status: 403,
+      message: "Le déposant doit d'abord activer la discussion.",
+    };
+  }
+
+  // Authenticated access is limited to the case owner or the assigned handler.
   if (account?.userid) {
     const userCtx = await getUserChatContext(account.userid);
     if (!userCtx) {
-      return { allowed: false, status: 401, message: "Compte utilisateur introuvable ou inactif." };
+      return {
+        allowed: false,
+        status: 401,
+        message: "Compte utilisateur introuvable ou inactif.",
+      };
     }
 
-    const isOwner = incident.owner_userid && Number(incident.owner_userid) === Number(userCtx.userid);
-    const activeHandlerOrgId = incident.handler_org_id || incident.handler_resolved_org_id || null;
-    const isAssignedUser = incident.handler_userid && Number(incident.handler_userid) === Number(userCtx.userid);
+    const isOwner =
+      incident.owner_userid &&
+      Number(incident.owner_userid) === Number(userCtx.userid);
+    const activeHandlerOrgId =
+      incident.handler_org_id || incident.handler_resolved_org_id || null;
+    const isAssignedUser =
+      incident.handler_userid &&
+      Number(incident.handler_userid) === Number(userCtx.userid);
     const isAssignedOrgMember = Boolean(
-      userCtx.organisationid && activeHandlerOrgId && String(userCtx.organisationid) === String(activeHandlerOrgId),
+      userCtx.organisationid &&
+      activeHandlerOrgId &&
+      String(userCtx.organisationid) === String(activeHandlerOrgId),
     );
 
+    if (userCtx.isAdmin && !isOwner) {
+      return {
+        allowed: false,
+        status: 403,
+        message:
+          "Les discussions privées ne sont pas accessibles à l'administration.",
+      };
+    }
+
     // If user is the assigned handler or member of the assigned org, treat as intervenant
-    if (isAssignedUser || isAssignedOrgMember) {
+    if ((isAssignedUser || isAssignedOrgMember) && !isOwner) {
       return {
         allowed: true,
         role: "intervenant",
@@ -232,43 +338,6 @@ export async function canAccessIncidentChat({ incidentid, code, account }) {
       };
     }
 
-    // Admin can access any active chat
-    if (userCtx.isAdmin) {
-      return {
-        allowed: true,
-        role: "intervenant",
-        viewerKey: `user:${userCtx.userid}`,
-        incident,
-        userContext: userCtx,
-      };
-    }
-
-    // If unassigned (libre), an intervenant (professional / organisation) in the category domain or with case access can participate
-    const hasActiveAttribution = Boolean(incident.attribuerid);
-    if (!hasActiveAttribution && userCtx.isIntervenant) {
-      const domainAllowed = userCtx.domainIds.length === 0 || userCtx.domainIds.includes(Number(incident.categorieid));
-      if (domainAllowed) {
-        return {
-          allowed: true,
-          role: "intervenant",
-          viewerKey: `user:${userCtx.userid}`,
-          incident,
-          userContext: userCtx,
-        };
-      }
-    }
-
-    // Fallback: if tracking code matches while logged in
-    if (codeMatches) {
-      return {
-        allowed: true,
-        role: "deposant",
-        viewerKey: `user:${userCtx.userid}`,
-        incident,
-        userContext: userCtx,
-      };
-    }
-
     return {
       allowed: false,
       status: 403,
@@ -276,7 +345,7 @@ export async function canAccessIncidentChat({ incidentid, code, account }) {
     };
   }
 
-  // 2. Anonymous / code-based tracking victim
+  // Anonymous tracking access requires the secret code and explicit consent.
   if (codeMatches) {
     return {
       allowed: true,
@@ -290,14 +359,19 @@ export async function canAccessIncidentChat({ incidentid, code, account }) {
   return {
     allowed: false,
     status: 401,
-    message: "Authentification ou code de suivi valide requis pour accéder à la discussion.",
+    message:
+      "Authentification ou code de suivi valide requis pour accéder à la discussion.",
   };
 }
 
 /**
  * List all discussions accessible to the authenticated user.
  */
-export async function listDiscussions({ account, filter = "all", search = "" }) {
+export async function listDiscussions({
+  account,
+  filter = "all",
+  search = "",
+}) {
   await ensureChatTables();
   if (!account?.userid) {
     return { success: false, status: 401, message: "Session invalide." };
@@ -305,36 +379,33 @@ export async function listDiscussions({ account, filter = "all", search = "" }) 
 
   const userCtx = await getUserChatContext(account.userid);
   if (!userCtx) {
-    return { success: false, status: 401, message: "Utilisateur introuvable ou inactif." };
+    return {
+      success: false,
+      status: 401,
+      message: "Utilisateur introuvable ou inactif.",
+    };
   }
 
   const viewerKey = `user:${userCtx.userid}`;
-  const params = [userCtx.userid, viewerKey];
-
-  let accessCondition = "inc.userid = $1";
-
-  if (userCtx.isAdmin) {
-    accessCondition = "TRUE";
-  } else if (userCtx.isIntervenant) {
-    params.push(userCtx.organisationid);
-    const orgParamIdx = params.length;
-
-    let domainClause = "TRUE";
-    if (userCtx.domainIds.length > 0) {
-      params.push(userCtx.domainIds);
-      domainClause = `inc.categorieid = ANY($${params.length}::int[])`;
-    }
-
-    accessCondition = `(
-      inc.userid = $1
-      OR ad.userid = $1
-      OR ($${orgParamIdx}::uuid IS NOT NULL AND (
-        ad.organisationid = $${orgParamIdx}::uuid
-        OR COALESCE(cuo_h.organisationid, org_h_own.organisationid) = $${orgParamIdx}::uuid
-      ))
-      OR (ad.attribuerid IS NULL AND ${domainClause})
-    )`;
-  }
+  const params = [userCtx.userid, viewerKey, userCtx.organisationid];
+  const participantCondition = userCtx.isAdmin
+    ? "inc.userid = $1"
+    : `(
+        inc.userid = $1
+        OR ad.userid = $1
+        OR ($3::uuid IS NOT NULL AND (
+          ad.organisationid = $3::uuid
+          OR COALESCE(cuo_h.organisationid, org_h_own.organisationid) = $3::uuid
+        ))
+      )`;
+  const accessCondition = `
+    ad.attribuerid IS NOT NULL
+    AND LOWER(ad.status) IN ('accepté', 'accepte', 'en cours')
+    AND EXISTS (
+      SELECT 1 FROM signalement_chat_consents cc
+      WHERE cc.incidentid = inc.id_incident
+    )
+    AND ${participantCondition}`;
 
   const query = `
     SELECT
@@ -413,16 +484,27 @@ export async function listDiscussions({ account, filter = "all", search = "" }) 
   const result = await pool.query(query, params);
 
   let items = result.rows.map((row) => {
-    const activeHandlerOrgId = row.handler_org_id || row.handler_resolved_org_id || null;
+    const activeHandlerOrgId =
+      row.handler_org_id || row.handler_resolved_org_id || null;
     const isAssignedToUserOrOrg =
-      (row.handler_userid && Number(row.handler_userid) === Number(userCtx.userid)) ||
-      (userCtx.organisationid && activeHandlerOrgId && String(userCtx.organisationid) === String(activeHandlerOrgId));
-    const isOwner = row.owner_userid && Number(row.owner_userid) === Number(userCtx.userid);
+      (row.handler_userid &&
+        Number(row.handler_userid) === Number(userCtx.userid)) ||
+      (userCtx.organisationid &&
+        activeHandlerOrgId &&
+        String(userCtx.organisationid) === String(activeHandlerOrgId));
+    const isOwner =
+      row.owner_userid && Number(row.owner_userid) === Number(userCtx.userid);
 
-    const viewer_role = isAssignedToUserOrOrg || (!isOwner && userCtx.isIntervenant) ? "intervenant" : "deposant";
+    const viewer_role =
+      isAssignedToUserOrOrg && !isOwner ? "intervenant" : "deposant";
 
-    const handlerName = [row.handler_nom, row.handler_prenom].filter(Boolean).join(" ").trim();
-    const ownerName = !row.anonyme ? [row.owner_nom, row.owner_prenom].filter(Boolean).join(" ").trim() : "";
+    const handlerName = [row.handler_nom, row.handler_prenom]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    const ownerName = !row.anonyme
+      ? [row.owner_nom, row.owner_prenom].filter(Boolean).join(" ").trim()
+      : "";
 
     let interlocutor_name = "";
     let interlocutor_subtitle = "";
@@ -430,7 +512,9 @@ export async function listDiscussions({ account, filter = "all", search = "" }) 
     if (viewer_role === "deposant") {
       if (row.organisation_nom) {
         interlocutor_name = row.organisation_nom;
-        interlocutor_subtitle = handlerName ? `Gestionnaire : ${handlerName}` : "Organisation en charge";
+        interlocutor_subtitle = handlerName
+          ? `Gestionnaire : ${handlerName}`
+          : "Organisation en charge";
       } else if (handlerName) {
         interlocutor_name = handlerName;
         interlocutor_subtitle = "Gestionnaire assigné";
@@ -496,7 +580,12 @@ export async function listDiscussions({ account, filter = "all", search = "" }) 
   } else if (filter === "active") {
     items = items.filter((item) => {
       const st = (item.attribution_status || "").toLowerCase();
-      return st === "en cours" || st === "accepté" || st === "en attente" || st === "nouveau";
+      return (
+        st === "en cours" ||
+        st === "accepté" ||
+        st === "en attente" ||
+        st === "nouveau"
+      );
     });
   } else if (filter === "resolved") {
     items = items.filter((item) => {
@@ -505,7 +594,10 @@ export async function listDiscussions({ account, filter = "all", search = "" }) 
     });
   }
 
-  const totalUnread = items.reduce((acc, item) => acc + (item.unread_count || 0), 0);
+  const totalUnread = items.reduce(
+    (acc, item) => acc + (item.unread_count || 0),
+    0,
+  );
 
   return {
     success: true,
@@ -528,7 +620,11 @@ export async function listDiscussions({ account, filter = "all", search = "" }) 
 export async function getTotalUnreadCount({ account }) {
   const res = await listDiscussions({ account, filter: "all" });
   if (!res.success) return res;
-  return { success: true, status: "success", unreadCount: res.totalUnread || 0 };
+  return {
+    success: true,
+    status: "success",
+    unreadCount: res.totalUnread || 0,
+  };
 }
 
 /**
@@ -542,10 +638,12 @@ export async function getMessages({ incidentid, code, account, afterId = 0 }) {
 
   const { incident, role, viewerKey, userContext } = access;
   const parsedAfter = Number.parseInt(afterId, 10);
-  const afterClause = Number.isInteger(parsedAfter) && parsedAfter > 0 ? "AND m.id > $2" : "";
-  const queryParams = Number.isInteger(parsedAfter) && parsedAfter > 0
-    ? [incident.id_incident, parsedAfter]
-    : [incident.id_incident];
+  const afterClause =
+    Number.isInteger(parsedAfter) && parsedAfter > 0 ? "AND m.id > $2" : "";
+  const queryParams =
+    Number.isInteger(parsedAfter) && parsedAfter > 0
+      ? [incident.id_incident, parsedAfter]
+      : [incident.id_incident];
 
   const msgRes = await pool.query(
     `SELECT m.id, m.incidentid, m.sender_role, m.sender_userid, m.sender_organisationid,
@@ -562,17 +660,33 @@ export async function getMessages({ incidentid, code, account, afterId = 0 }) {
     const isMine =
       role === "deposant"
         ? m.sender_role === "deposant"
-        : Boolean(account?.userid && m.sender_userid && Number(m.sender_userid) === Number(account.userid));
+        : Boolean(
+            account?.userid &&
+            m.sender_userid &&
+            Number(m.sender_userid) === Number(account.userid),
+          );
     return {
       id: Number(m.id),
       incidentid: m.incidentid,
       sender_role: m.sender_role,
       sender_userid: m.sender_userid,
       sender_organisationid: m.sender_organisationid,
-      sender_label: m.sender_label || (m.sender_role === "deposant" ? "Déposant / Victime" : (m.org_designation || "Gestionnaire")),
+      sender_label:
+        m.sender_label ||
+        (m.sender_role === "deposant"
+          ? "Déposant / Victime"
+          : m.org_designation || "Gestionnaire"),
       organisation_nom: m.org_designation || null,
       message: m.message,
-      attachment: m.attachment || null,
+      attachment: m.attachment
+        ? {
+            ...m.attachment,
+            url: m.attachment.url?.replace(
+              /^\/uploads\/chat\//,
+              "/chat/attachments/",
+            ),
+          }
+        : null,
       created_at: m.created_at,
       is_mine: Boolean(isMine),
     };
@@ -585,7 +699,10 @@ export async function getMessages({ incidentid, code, account, afterId = 0 }) {
   );
   const lastReadId = Number(readRes.rows[0]?.last_read_message_id || 0);
 
-  const handlerName = [incident.handler_nom, incident.handler_prenom].filter(Boolean).join(" ").trim();
+  const handlerName = [incident.handler_nom, incident.handler_prenom]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
 
   return {
     success: true,
@@ -614,7 +731,12 @@ export async function getMessages({ incidentid, code, account, afterId = 0 }) {
 /**
  * Mark a discussion as read up to the latest message ID.
  */
-export async function markDiscussionRead({ incidentid, code, account, lastMessageId }) {
+export async function markDiscussionRead({
+  incidentid,
+  code,
+  account,
+  lastMessageId,
+}) {
   const access = await canAccessIncidentChat({ incidentid, code, account });
   if (!access.allowed) {
     return { success: false, status: access.status, message: access.message };
@@ -645,11 +767,22 @@ export async function markDiscussionRead({ incidentid, code, account, lastMessag
 /**
  * Send notifications (In-App + Web Push) to the other party when a chat message is posted.
  */
-async function dispatchChatNotifications({ incident, senderRole, senderUserId, senderLabel, messageText, hasAttachment }) {
+async function dispatchChatNotifications({
+  incident,
+  senderRole,
+  senderUserId,
+  senderLabel,
+  messageText,
+  hasAttachment,
+}) {
   const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
   const preview = messageText
-    ? messageText.length > 90 ? `${messageText.slice(0, 87)}...` : messageText
-    : (hasAttachment ? "📎 Pièce jointe envoyée" : "Nouveau message");
+    ? messageText.length > 90
+      ? `${messageText.slice(0, 87)}...`
+      : messageText
+    : hasAttachment
+      ? "📎 Pièce jointe envoyée"
+      : "Nouveau message";
 
   const recipientUserIds = new Set();
 
@@ -673,20 +806,6 @@ async function dispatchChatNotifications({ incident, senderRole, senderUserId, s
         [incident.handler_org_id],
       );
       orgUsersRes.rows.forEach((r) => recipientUserIds.add(Number(r.userid)));
-    }
-
-    // If unassigned, notify professionals/organisations in this category's domain
-    if (!incident.attribuerid) {
-      try {
-        const domainUsers = await getUtilisateursByDomaines({ type: incident.categorieid });
-        if (domainUsers?.data && Array.isArray(domainUsers.data)) {
-          domainUsers.data.forEach((u) => {
-            if (u.userid) recipientUserIds.add(Number(u.userid));
-          });
-        }
-      } catch (err) {
-        console.log("Chat domain recipients lookup note:", err?.message);
-      }
     }
   } else {
     // Intervenant -> notify the deposant if they have an account
@@ -727,7 +846,13 @@ async function dispatchChatNotifications({ incident, senderRole, senderUserId, s
 /**
  * Post a new message (with optional file attachment) in a signalement discussion.
  */
-export async function sendMessage({ incidentid, code, account, message = "", file = null }) {
+export async function sendMessage({
+  incidentid,
+  code,
+  account,
+  message = "",
+  file = null,
+}) {
   const access = await canAccessIncidentChat({ incidentid, code, account });
   if (!access.allowed) {
     return { success: false, status: access.status, message: access.message };
@@ -735,7 +860,11 @@ export async function sendMessage({ incidentid, code, account, message = "", fil
 
   const cleanMessage = typeof message === "string" ? message.trim() : "";
   if (!cleanMessage && !file) {
-    return { success: false, status: 400, message: "Veuillez saisir un message ou joindre un fichier." };
+    return {
+      success: false,
+      status: 400,
+      message: "Veuillez saisir un message ou joindre un fichier.",
+    };
   }
 
   const { incident, role, viewerKey, userContext } = access;
@@ -747,7 +876,7 @@ export async function sendMessage({ incidentid, code, account, message = "", fil
         ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
         : `${Math.max(1, Math.round(file.size / 1024))} KB`;
     attachment = {
-      url: `/uploads/chat/${file.filename}`,
+      url: `/chat/attachments/${file.filename}`,
       filename: file.originalname,
       mimetype: file.mimetype,
       size: sizeLabel,
@@ -812,7 +941,9 @@ export async function sendMessage({ incidentid, code, account, message = "", fil
     senderLabel,
     messageText: cleanMessage,
     hasAttachment: Boolean(attachment),
-  }).catch((err) => console.log("Chat notification dispatch error:", err?.message));
+  }).catch((err) =>
+    console.log("Chat notification dispatch error:", err?.message),
+  );
 
   return {
     success: true,

@@ -44,7 +44,10 @@ export async function suivreDossier({
         url: `${process.env.CLIENT_URL || "http://localhost:3000"}/home/mes-signalements`,
       });
     } catch (notificationError) {
-      console.error("Échec de la notification au déposant :", notificationError);
+      console.error(
+        "Échec de la notification au déposant :",
+        notificationError,
+      );
     }
     return { status: "success", code: "success", data: reponse.rows[0] };
   } catch (error) {
@@ -83,6 +86,7 @@ export async function getDossier({
   search,
   all,
   libre,
+  domainIds,
 }) {
   try {
     if (userid && all !== "true" && all !== true) {
@@ -111,6 +115,11 @@ export async function getDossier({
         "NOT EXISTS (SELECT 1 FROM attribuerdossier ad2 WHERE ad2.dossierid = inc.id_incident AND ad2.status NOT IN ('abandonné','refusé'))",
       ];
       let params = [];
+
+      if (Array.isArray(domainIds)) {
+        params.push(domainIds);
+        whereClauses.push(`inc.categorieid = ANY($${params.length}::int[])`);
+      }
 
       if (categorieid) {
         params.push(parseInt(categorieid, 10));
@@ -284,7 +293,10 @@ export async function setEtatAttribut({ attribuerid, status }) {
           url: `${process.env.CLIENT_URL || "http://localhost:3000"}/home/mes-signalements`,
         });
       } catch (notificationError) {
-        console.error("Échec de la notification au déposant :", notificationError);
+        console.error(
+          "Échec de la notification au déposant :",
+          notificationError,
+        );
       }
     }
     return { status: "success", code: "success", data: reponse.rows[0] };
@@ -367,6 +379,7 @@ export async function getUser({ username }) {
 }
 
 export async function updateProfile({
+  userid,
   username,
   noms,
   adresse,
@@ -376,10 +389,14 @@ export async function updateProfile({
   oldPassword,
 }) {
   try {
-    const datas = await pool.query(
-      "SELECT * FROM utilisateurs WHERE username=$1",
-      [username],
-    );
+    const parsedUserid = Number.parseInt(userid, 10);
+    const datas = Number.isInteger(parsedUserid)
+      ? await pool.query("SELECT * FROM utilisateurs WHERE userid=$1", [
+          parsedUserid,
+        ])
+      : await pool.query("SELECT * FROM utilisateurs WHERE username=$1", [
+          username,
+        ]);
     if (datas.rowCount === 0) {
       return {
         status: "error",
@@ -403,7 +420,8 @@ export async function updateProfile({
       return {
         status: "error",
         code: "old_password_required",
-        message: "L'ancien mot de passe est requis pour modifier le mot de passe.",
+        message:
+          "L'ancien mot de passe est requis pour modifier le mot de passe.",
       };
     }
     const hashedPassword = password ? await bcrypt.hash(password, 10) : null;

@@ -106,106 +106,90 @@ export async function AddSignalement(data){
     }
 }
 
-export async function getIncidentStats(req, res){
-    try{
-        const totalRes = await pool.query("SELECT COUNT(*) AS total FROM incident");
-        const total = parseInt(totalRes.rows[0]?.total || 0);
-
-        const statusRes = await pool.query(`
-            SELECT 
-                COALESCE(ad.status, 'nouveau') AS status,
-                ad.type,
-                COUNT(DISTINCT inc.id_incident) AS count
-            FROM incident inc
-            LEFT JOIN attribuerdossier ad ON (
-                inc.id_incident = ad.dossierid 
-                AND ad.attribuerid = (SELECT attribuerid FROM attribuerdossier WHERE dossierid=inc.id_incident ORDER BY attribuerid DESC LIMIT 1)
-            )
-            GROUP BY ad.status, ad.type
-        `);
-
-        let nouveaux = 0;
-        let encours = 0;
-        let resolus = 0;
-        let orientes = 0;
-
-        statusRes.rows.forEach(r => {
-            const st = (r.status || '').toLowerCase();
-            const tp = (r.type || '').toLowerCase();
-            const cnt = parseInt(r.count || 0);
-
-            if (tp === 'orientation') {
-                orientes += cnt;
-            } else if (st === 'résolu' || st === 'resolu' || st === 'cloturé' || st === 'cloture') {
-                resolus += cnt;
-            } else if (st === 'en cours' || st === 'en attente' || st === 'accepté') {
-                encours += cnt;
-            } else {
-                nouveaux += cnt;
-            }
+export async function getIncidentStats(req, res, { userid, organisationid }) {
+    if (!userid) {
+        return res.status(401).json({
+            success: false,
+            status: "error",
+            message: "Session invalide.",
         });
+    }
 
-        // Catégories
-        const catRes = await pool.query(`
-            SELECT cat.categorie_id, cat.designation, cat.niveau, COUNT(inc.id_incident) AS count
-            FROM categorie_incident cat
-            LEFT JOIN incident inc ON inc.categorieid = cat.categorie_id
-            GROUP BY cat.categorie_id, cat.designation, cat.niveau
-            ORDER BY count DESC
-        `);
-
-        // Niveaux de priorité
-        const niveauRes = await pool.query(`
-            SELECT COALESCE(cat.niveau, 'moyen') AS niveau, COUNT(inc.id_incident) AS count
+    const scopedCases = `
+        WITH scoped_incidents AS (
+            SELECT DISTINCT inc.id_incident, inc.categorieid, cat.designation, cat.niveau,
+                   ad.status, ad.type
             FROM incident inc
-            LEFT JOIN categorie_incident cat ON inc.categorieid = cat.categorie_id
-            GROUP BY cat.niveau
-        `);
+            JOIN categorie_incident cat ON cat.categorie_id = inc.categorieid
+            LEFT JOIN LATERAL (
+                SELECT a.userid, a.organisationid, a.status, a.type
+                FROM attribuerdossier a
+                WHERE a.dossierid = inc.id_incident
+                  AND a.status NOT IN ('abandonné', 'refusé')
+                ORDER BY a.attribuerid DESC
+                LIMIT 1
+            ) ad ON true
+            WHERE inc.userid = $1
+               OR ad.userid = $1
+               OR ($2::uuid IS NOT NULL AND ad.organisationid = $2::uuid)
+        )
+    `;
 
-        // Incidents récents
-        const recentRes = await pool.query(`
-            SELECT 
-                inc.*, 
-                cat.designation AS categorie, 
-                cat.niveau, 
-                ad.status AS statusatt, 
-                ad.type AS type_attribut,
-                org.designation AS organisation_nom
-            FROM incident inc
-            JOIN categorie_incident cat ON inc.categorieid = cat.categorie_id
-            LEFT JOIN attribuerdossier ad ON (
-                inc.id_incident = ad.dossierid 
-                AND ad.attribuerid = (SELECT attribuerid FROM attribuerdossier WHERE dossierid=inc.id_incident ORDER BY attribuerid DESC LIMIT 1)
-            )
-            LEFT JOIN organisation org ON ad.organisationid = org.organisationid
-            ORDER BY inc.id_incident DESC
-            LIMIT 6
-        `);
+    try {
+        const statusRes = await pool.query(
+            `${scopedCases}
+             SELECT COUNT(*)::int AS total,
+                    COUNT(*) FILTER (
+                        WHERE LOWER(COALESCE(type, '')) <> 'orientation'
+                          AND LOWER(COALESCE(status, 'nouveau')) NOT IN
+                              ('résolu', 'resolu', 'cloturé', 'cloture', 'en cours', 'en attente', 'accepté')
+                    )::int AS nouveaux,
+                    COUNT(*) FILTER (
+                        WHERE LOWER(COALESCE(type, '')) <> 'orientation'
+                          AND LOWER(COALESCE(status, '')) IN ('en cours', 'en attente', 'accepté')
+                    )::int AS encours,
+                    COUNT(*) FILTER (
+                        WHERE LOWER(COALESCE(status, '')) IN ('résolu', 'resolu', 'cloturé', 'cloture')
+                    )::int AS resolus,
+                    COUNT(*) FILTER (WHERE LOWER(COALESCE(type, '')) = 'orientation')::int AS orientes
+             FROM scoped_incidents`,
+            [userid, organisationid || null],
+        );
 
-        const recent = recentRes.rows.map(row => {
-            if (row.annexes && typeof row.annexes === 'string') {
-                try { row.annexes = JSON.parse(row.annexes); } catch(e){}
-            }
-            return row;
-        });
+        const categoryRes = await pool.query(
+            `${scopedCases}
+             SELECT categorieid AS categorie_id, designation, niveau, COUNT(*)::int AS count
+             FROM scoped_incidents
+             GROUP BY categorieid, designation, niveau
+             ORDER BY count DESC`,
+            [userid, organisationid || null],
+        );
+
+        const levelRes = await pool.query(
+            `${scopedCases}
+             SELECT COALESCE(niveau, 'moyen') AS niveau, COUNT(*)::int AS count
+             FROM scoped_incidents
+             GROUP BY niveau
+             ORDER BY count DESC`,
+            [userid, organisationid || null],
+        );
 
         res.json({
             success: true,
             status: "success",
             data: {
-                total,
-                nouveaux,
-                encours,
-                resolus,
-                orientes,
-                categories: catRes.rows.map(c => ({ ...c, count: parseInt(c.count || 0) })),
-                niveaux: niveauRes.rows.map(n => ({ ...n, count: parseInt(n.count || 0) })),
-                recent
-            }
+                ...statusRes.rows[0],
+                categories: categoryRes.rows,
+                niveaux: levelRes.rows,
+            },
         });
-    }catch(error){
+    } catch (error) {
         console.log("Error getIncidentStats:", error);
-        res.status(500).json({ success: false, status: "error", message: "Erreur lors de la récupération des statistiques", error });
+        res.status(500).json({
+            success: false,
+            status: "error",
+            message: "Erreur lors de la récupération des statistiques",
+        });
     }
 }
 

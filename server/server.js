@@ -11,7 +11,11 @@ import path from "path";
 import fs from "node:fs";
 import { randomBytes } from "node:crypto";
 import {
+  canAccessIncidentChat,
+  enableChatConsent,
   ensureChatTables,
+  getChatConsentStatus,
+  getUserChatContext,
   getMessages as getChatMessages,
   getTotalUnreadCount as getChatUnreadCount,
   listDiscussions as listChatDiscussions,
@@ -1173,8 +1177,40 @@ app.post("/incident/claim", async (req, res) => {
   }
 });
 
-app.get("/incident/stats", async (req, res) => getIncidentStats(req, res));
-app.get("/incident_stats", async (req, res) => getIncidentStats(req, res));
+const getScopedIncidentStats = async (req, res) => {
+  try {
+    const account = await getRequestAccount(req);
+    if (!account) {
+      return res.status(401).json({
+        success: false,
+        status: "error",
+        message: "Reconnectez-vous pour consulter vos statistiques.",
+      });
+    }
+    const userContext = await getUserChatContext(account.userid);
+    if (!userContext) {
+      return res.status(401).json({
+        success: false,
+        status: "error",
+        message: "Utilisateur introuvable ou inactif.",
+      });
+    }
+    return getIncidentStats(req, res, {
+      userid: userContext.userid,
+      organisationid: userContext.organisationid,
+    });
+  } catch (error) {
+    console.error("Error resolving dashboard statistics scope:", error);
+    return res.status(500).json({
+      success: false,
+      status: "error",
+      message: "Erreur lors de la récupération des statistiques.",
+    });
+  }
+};
+
+app.get("/incident/stats", getScopedIncidentStats);
+app.get("/incident_stats", getScopedIncidentStats);
 
 app.get("/incident/:userid", async (req, res) => {
   try {
@@ -1245,6 +1281,35 @@ app.get("/getincident", async (req, res) => {
   try {
     const { limit, userid, status, categorieid, niveau, search, all, libre } =
       req.query;
+    const libreFilter =
+      libre || (status === "libre" || status === "libres" ? "true" : undefined);
+
+    if (libreFilter === "true") {
+      const account = await getRequestAccount(req);
+      if (!account) {
+        return res.status(401).json({
+          success: false,
+          message: "Reconnectez-vous pour consulter les signalements libres.",
+        });
+      }
+      const userContext = await getUserChatContext(account.userid);
+      if (!userContext) {
+        return res.status(401).json({
+          success: false,
+          message: "Utilisateur introuvable ou inactif.",
+        });
+      }
+      const datas = await getDossier({
+        limit,
+        categorieid,
+        niveau,
+        search,
+        libre: "true",
+        domainIds: userContext.domainIds,
+      });
+      return res.json({ ...datas });
+    }
+
     const datas = await getDossier({
       userid,
       limit,
@@ -1252,9 +1317,7 @@ app.get("/getincident", async (req, res) => {
       categorieid,
       niveau,
       search,
-      libre:
-        libre ||
-        (status === "libre" || status === "libres" ? "true" : undefined),
+      libre: libreFilter,
       all: all || (!userid ? "true" : undefined),
     });
     res.json({ ...datas });
@@ -1618,9 +1681,17 @@ app.post("/updateprofile", async (req, res) => {
       }
       return res.json({ success: true, status: "success", data: u });
     }
+    const account = await getRequestAccount(req);
+    if (!account) {
+      return res.status(401).json({
+        success: false,
+        message: "Reconnectez-vous pour modifier votre mot de passe.",
+      });
+    }
     const { username, noms, adresse, phone, email, password, oldPassword } =
       req.body;
     const reponse = await updateProfile({
+      userid: account.userid,
       username,
       noms,
       adresse,
@@ -1995,6 +2066,50 @@ app.get("/admin/stats", async (req, res) => {
   }
 });
 
+app.get("/chat/attachments/:filename", async (req, res) => {
+  try {
+    const { filename } = req.params;
+    const incidentid = req.query.incidentid;
+    if (!/^[a-f0-9]{32}(?:\.[a-z0-9]{1,12})?$/i.test(filename)) {
+      return res.status(404).end();
+    }
+
+    const account = await getRequestAccount(req);
+    const access = await canAccessIncidentChat({
+      incidentid,
+      code: req.query.code,
+      account,
+    });
+    if (!access.allowed) {
+      return res.status(access.status || 403).json({
+        success: false,
+        message: access.message,
+      });
+    }
+
+    const attachmentRes = await pool.query(
+      `SELECT 1 FROM signalement_messages
+       WHERE incidentid = $1
+         AND attachment->>'url' = ANY($2::text[])`,
+      [
+        access.incident.id_incident,
+        [`/chat/attachments/${filename}`, `/uploads/chat/${filename}`],
+      ],
+    );
+    if (attachmentRes.rowCount === 0) {
+      return res.status(404).end();
+    }
+
+    return res.sendFile(path.join(chatUploadsDir, filename), (error) => {
+      if (error && !res.headersSent) res.status(404).end();
+    });
+  } catch (error) {
+    console.error("Error in GET /chat/attachments/:filename:", error);
+    return res.status(500).end();
+  }
+});
+
+app.use("/uploads/chat", (_req, res) => res.status(404).end());
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 // ---------------- Messagerie / Chat Signalement ----------------
@@ -2040,6 +2155,44 @@ app.get("/chat/unread-count", async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Impossible de compter les messages non lus.",
+    });
+  }
+});
+
+app.get("/chat/incidents/:incidentid/consent", async (req, res) => {
+  try {
+    const result = await getChatConsentStatus({
+      incidentid: req.params.incidentid,
+      code: req.query.code,
+    });
+    if (!result.success) {
+      return res.status(result.status || 400).json(result);
+    }
+    return res.json(result);
+  } catch (error) {
+    console.error("Error in GET /chat/incidents/:incidentid/consent:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de vérifier l'accès à la discussion.",
+    });
+  }
+});
+
+app.post("/chat/incidents/:incidentid/consent", async (req, res) => {
+  try {
+    const result = await enableChatConsent({
+      incidentid: req.params.incidentid,
+      code: req.body?.code,
+    });
+    if (!result.success) {
+      return res.status(result.status || 400).json(result);
+    }
+    return res.json(result);
+  } catch (error) {
+    console.error("Error in POST /chat/incidents/:incidentid/consent:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Impossible d'activer la discussion.",
     });
   }
 });

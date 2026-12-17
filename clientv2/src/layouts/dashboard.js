@@ -55,10 +55,14 @@ export function Dashboard({}) {
     });
   };
 
-  // 2. Charger les statistiques globales
+  // 2. Charger les statistiques du compte et de son organisation
   const loadStats = async () => {
     try {
-      const res = await fetch(`${link}/incident/stats`);
+      const res = await fetch(`${link}/incident/stats`, {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem("sessionToken") || ""}`,
+        },
+      });
       const data = await res.json();
       if (data?.data) {
         setStats(data.data);
@@ -71,7 +75,11 @@ export function Dashboard({}) {
   // 3. Charger les signalements libres (non pris en charge)
   const loadDossiersLibres = async () => {
     try {
-      const res = await fetch(`${link}/getincident?libre=true&limit=6`);
+      const res = await fetch(`${link}/getincident?libre=true&limit=6`, {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem("sessionToken") || ""}`,
+        },
+      });
       const data = await res.json();
       if (data?.data && Array.isArray(data.data)) {
         setDossiersLibres(data.data);
@@ -432,7 +440,7 @@ export function Dashboard({}) {
             <StatCard
               label="Total Signalements"
               value={stats.total}
-              sub="Sur toute la plateforme"
+                sub="Dans votre compte ou organisation"
               icone="chart-bar"
               color="primary"
               onClick={() => navigate("/admin")}
@@ -915,7 +923,7 @@ export function Dashboard({}) {
                 className="fa-solid fa-shield-halved"
                 style={{ color: "#16a34a", marginRight: "8px" }}
               ></i>
-              État de la veille juridique et citoyenne
+              Synthèse de votre compte et organisation
             </h4>
             <div
               style={{
@@ -942,8 +950,8 @@ export function Dashboard({}) {
                 </span>
                 <strong>
                   {stats.total > 0
-                    ? `${Math.round(((stats.total - dossiersLibres.length) / stats.total) * 100)}%`
-                    : "100%"}
+                    ? `${Math.round(((stats.total - stats.nouveaux) / stats.total) * 100)}%`
+                    : "0%"}
                 </strong>
               </div>
               <div

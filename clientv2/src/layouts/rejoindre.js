@@ -582,7 +582,9 @@ export function Rejoindre() {
             Vous pouvez choisir la categorie d'utilisateur qui vous convient
           </li>
           <li>Votre compte sera soumis a une validation</li>
-          <li>Apres validation vous </li>
+          <li>
+            Après validation, vous pourrez accéder à votre espace personnel.
+          </li>
         </ul>
       </div>
 

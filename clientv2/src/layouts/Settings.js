@@ -30,6 +30,11 @@ export function Settings({}) {
     password: "",
     confirmPassword: "",
   });
+  const [visiblePasswords, setVisiblePasswords] = useState({
+    oldPassword: false,
+    password: false,
+    confirmPassword: false,
+  });
 
   const [notifPreferences, setNotifPreferences] = useState({
     pushEnabled: Notification?.permission === "granted",
@@ -115,7 +120,10 @@ export function Settings({}) {
     try {
       const res = await fetch(`${link}/updateprofile`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("sessionToken") || ""}`,
+        },
         body: JSON.stringify({
           userid: user.userid,
           username: profileData.username,
@@ -837,36 +845,59 @@ export function Settings({}) {
             >
               <FormGroup label="Mot de passe actuel" icone="lock">
                 <Input
-                  type="password"
+                  type={visiblePasswords.oldPassword ? "text" : "password"}
                   value={passwordData.oldPassword}
                   onChange={(val) =>
                     setPasswordData({ ...passwordData, oldPassword: val })
                   }
                   placeholder="••••••••"
+                  button={visiblePasswords.oldPassword ? "Masquer" : "Afficher"}
+                  onClick={() =>
+                    setVisiblePasswords({
+                      ...visiblePasswords,
+                      oldPassword: !visiblePasswords.oldPassword,
+                    })
+                  }
                   required
                 />
               </FormGroup>
 
               <FormGroup label="Nouveau mot de passe" icone="key">
                 <Input
-                  type="password"
+                  type={visiblePasswords.password ? "text" : "password"}
                   value={passwordData.password}
                   onChange={(val) =>
                     setPasswordData({ ...passwordData, password: val })
                   }
                   placeholder="••••••••"
+                  button={visiblePasswords.password ? "Masquer" : "Afficher"}
+                  onClick={() =>
+                    setVisiblePasswords({
+                      ...visiblePasswords,
+                      password: !visiblePasswords.password,
+                    })
+                  }
                   required
                 />
               </FormGroup>
 
               <FormGroup label="Confirmer le nouveau mot de passe" icone="key">
                 <Input
-                  type="password"
+                  type={visiblePasswords.confirmPassword ? "text" : "password"}
                   value={passwordData.confirmPassword}
                   onChange={(val) =>
                     setPasswordData({ ...passwordData, confirmPassword: val })
                   }
                   placeholder="••••••••"
+                  button={
+                    visiblePasswords.confirmPassword ? "Masquer" : "Afficher"
+                  }
+                  onClick={() =>
+                    setVisiblePasswords({
+                      ...visiblePasswords,
+                      confirmPassword: !visiblePasswords.confirmPassword,
+                    })
+                  }
                   required
                 />
               </FormGroup>
