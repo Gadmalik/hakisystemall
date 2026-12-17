@@ -1,7 +1,10 @@
 import pool from "./db.js";
 import bcrypt from "bcrypt";
 import { consumeLoginLink, createLoginLink } from "./services/loginLink.js";
-import { createAccountSession, getAccountSession } from "./services/accountSession.js";
+import {
+  createAccountSession,
+  getAccountSession,
+} from "./services/accountSession.js";
 import express from "express";
 import cors from "cors";
 import path from "path";
@@ -81,16 +84,55 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const port = process.env.PORT;
 const __dirname = path.dirname(__filename);
+const organisationDocumentsDir = path.join(
+  __dirname,
+  "private",
+  "organisation-documents",
+);
+fs.mkdirSync(organisationDocumentsDir, { recursive: true });
 const upload = multer({ dest: "uploads" });
 const uploadlogo = multer({ dest: "uploads/logo" });
 const uploadannexes = multer({ dest: "uploads/annexes" });
+const uploadOrganisation = multer({
+  storage: multer.diskStorage({
+    destination: (_req, file, callback) => {
+      const directory =
+        file.fieldname === "logo_url"
+          ? path.join(__dirname, "uploads", "logo")
+          : organisationDocumentsDir;
+      fs.mkdirSync(directory, { recursive: true });
+      callback(null, directory);
+    },
+    filename: (_req, file, callback) => {
+      const extension = path
+        .extname(file.originalname || "")
+        .replace(/[^a-zA-Z0-9.]/g, "")
+        .slice(0, 12);
+      callback(null, `${randomBytes(16).toString("hex")}${extension}`);
+    },
+  }),
+  limits: { fileSize: 10 * 1024 * 1024, files: 9 },
+  fileFilter: (_req, file, callback) => {
+    const allowedTypes =
+      file.fieldname === "logo_url"
+        ? ["image/jpeg", "image/png", "image/webp"]
+        : ["application/pdf", "image/jpeg", "image/png"];
+    callback(null, allowedTypes.includes(file.mimetype));
+  },
+}).fields([
+  { name: "logo_url", maxCount: 1 },
+  { name: "documents_legaux", maxCount: 8 },
+]);
 const chatUploadsDir = path.join(__dirname, "uploads", "chat");
 fs.mkdirSync(chatUploadsDir, { recursive: true });
 const uploadchat = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, chatUploadsDir),
     filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname || "").replace(/[^a-zA-Z0-9.]/g, "").slice(0, 12);
+      const ext = path
+        .extname(file.originalname || "")
+        .replace(/[^a-zA-Z0-9.]/g, "")
+        .slice(0, 12);
       cb(null, `${randomBytes(16).toString("hex")}${ext}`);
     },
   }),
@@ -107,7 +149,11 @@ async function getRequestAccount(req) {
 
 async function verifyAdminCredentials(userid, password) {
   const parsedUserid = Number.parseInt(userid, 10);
-  if (!Number.isInteger(parsedUserid) || typeof password !== "string" || !password) {
+  if (
+    !Number.isInteger(parsedUserid) ||
+    typeof password !== "string" ||
+    !password
+  ) {
     return false;
   }
   const result = await pool.query(
@@ -121,7 +167,7 @@ async function verifyAdminCredentials(userid, password) {
   return Boolean(
     result.rows[0]?.isadmin &&
     result.rows[0]?.mdp &&
-    await bcrypt.compare(password, result.rows[0].mdp),
+    (await bcrypt.compare(password, result.rows[0].mdp)),
   );
 }
 
@@ -163,18 +209,30 @@ app.get("/users/:organisationid", async (req, res) => {
 app.delete("/users/:id", async (req, res) => {
   const userid = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(userid) || userid < 1) {
-    return res.status(400).json({ success: false, message: "Identifiant utilisateur invalide." });
+    return res
+      .status(400)
+      .json({ success: false, message: "Identifiant utilisateur invalide." });
   }
   try {
-    if (!await verifyAdminCredentials(req.body?.adminUserid, req.body?.adminPassword)) {
-      return res.status(403).json({ success: false, message: "Confirmation administrateur invalide." });
+    if (
+      !(await verifyAdminCredentials(
+        req.body?.adminUserid,
+        req.body?.adminPassword,
+      ))
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Confirmation administrateur invalide.",
+      });
     }
     const result = await pool.query(
       "DELETE FROM utilisateurs WHERE userid = $1 RETURNING userid, nom, prenom, email",
       [userid],
     );
     if (!result.rowCount) {
-      return res.status(404).json({ success: false, message: "Utilisateur introuvable." });
+      return res
+        .status(404)
+        .json({ success: false, message: "Utilisateur introuvable." });
     }
     const deletedUser = result.rows[0];
     if (deletedUser.email) {
@@ -184,7 +242,10 @@ app.delete("/users/:id", async (req, res) => {
         text: `<p>Bonjour ${deletedUser.prenom || ""} ${deletedUser.nom || ""},</p><p>Votre compte HAKI SYSTEM a été supprimé par l'administration. Pour toute question ou demande de recours, écrivez à <a href="mailto:infos.taasisi@gmail.com">infos.taasisi@gmail.com</a>.</p>`,
       });
       if (!emailResult.success) {
-        console.error("Échec de l'e-mail de suppression de compte :", emailResult.message);
+        console.error(
+          "Échec de l'e-mail de suppression de compte :",
+          emailResult.message,
+        );
       }
     }
     return res.json({ success: true, message: "Compte supprimé." });
@@ -193,10 +254,13 @@ app.delete("/users/:id", async (req, res) => {
     if (error.code === "23503") {
       return res.status(409).json({
         success: false,
-        message: "Ce compte est encore associé à des données et ne peut pas être supprimé.",
+        message:
+          "Ce compte est encore associé à des données et ne peut pas être supprimé.",
       });
     }
-    return res.status(500).json({ success: false, message: "Impossible de supprimer ce compte." });
+    return res
+      .status(500)
+      .json({ success: false, message: "Impossible de supprimer ce compte." });
   }
 });
 
@@ -224,19 +288,28 @@ app.get("/login", async (req, res) => {
 app.post("/auth/login-link", async (req, res) => {
   const { token } = req.body;
   if (typeof token !== "string" || token.length < 40) {
-    return res.status(400).json({ success: false, message: "Lien de connexion invalide ou expiré." });
+    return res.status(400).json({
+      success: false,
+      message: "Lien de connexion invalide ou expiré.",
+    });
   }
   try {
     const user = await consumeLoginLink(token);
     if (!user) {
-      return res.status(400).json({ success: false, message: "Ce lien de connexion est invalide, expiré ou déjà utilisé." });
+      return res.status(400).json({
+        success: false,
+        message: "Ce lien de connexion est invalide, expiré ou déjà utilisé.",
+      });
     }
     const sessionToken = await createAccountSession(user.userid);
     res.set("Cache-Control", "no-store");
     return res.json({ success: true, data: user, sessionToken });
   } catch (error) {
     console.error("Erreur lors de l'utilisation du lien de connexion :", error);
-    return res.status(500).json({ success: false, message: "Impossible d'ouvrir la session depuis ce lien." });
+    return res.status(500).json({
+      success: false,
+      message: "Impossible d'ouvrir la session depuis ce lien.",
+    });
   }
 });
 
@@ -286,22 +359,26 @@ app.post("/user", async (req, res) => {
         });
       }
     }
-    if (result.success && result.data?.userid && email) {
-      const loginLink = await createLoginLink(result.data.userid);
-      await sendMail({
-        to: email,
-        subject: "Votre accès direct à HAKI SYSTEM",
-        text: UserValidationMail({
-          nom,
-          prenom,
-          email,
-          clientUrl: process.env.CLIENT_URL,
-          loginLink,
-          etat: "actif",
-        }),
-      });
-    }
-    if (result.success && result.data?.userid && result.data?.etat === "actif") {
+    // if (result.success && result.data?.userid && email) {
+    //   const loginLink = await createLoginLink(result.data.userid);
+    //   await sendMail({
+    //     to: email,
+    //     subject: "Votre accès direct à HAKI SYSTEM",
+    //     text: UserValidationMail({
+    //       nom,
+    //       prenom,
+    //       email,
+    //       clientUrl: process.env.CLIENT_URL,
+    //       loginLink,
+    //       etat: "actif",
+    //     }),
+    //   });
+    // }
+    if (
+      result.success &&
+      result.data?.userid &&
+      result.data?.etat === "actif"
+    ) {
       result.sessionToken = await createAccountSession(result.data.userid);
     }
     res.json(result);
@@ -393,7 +470,11 @@ app.put("/user/mdp", async (req, res) => {
     const { userid, mdp } = req.body;
     const result = await SetMdpUtilisateur({ userid, mdp });
     const activatedUser = result?.data?.user || result?.data;
-    if (result?.success && activatedUser?.userid && (activatedUser?.etat === "actif" || activatedUser?.type === "second")) {
+    if (
+      result?.success &&
+      activatedUser?.userid &&
+      (activatedUser?.etat === "actif" || activatedUser?.type === "second")
+    ) {
       result.sessionToken = await createAccountSession(activatedUser.userid);
     }
     res.json(result);
@@ -600,54 +681,59 @@ app.get("/typeorganisation", async (req, res) => {
   }
 });
 
-app.post(
-  "/organisation/add",
-  uploadlogo.single("logo_url"),
-  async (req, res) => {
-    try {
-      const logo_url = req.file ? `/logo/${req.file.filename}` : null;
-      console.log(logo_url);
-      const {
-        designation,
-        sigle,
-        typeorganisationid,
-        pays,
-        province,
-        ville,
-        adresse_org,
-        phone_org,
-        email_org,
-        site_web,
-        reseaux_sociaux,
-        userid,
-      } = req.body;
-      const reponse = await addOrganisation({
-        designation,
-        sigle,
-        typeorganisationid,
-        pays,
-        province,
-        ville,
-        adresse_org,
-        phone_org,
-        email_org,
-        site_web,
-        reseaux_sociaux,
-        logo_url,
-        userid,
-      });
-      res.json({ ...reponse });
-    } catch (error) {
-      console.log(error);
-      res.json({
-        message: "Une erreur s'est produite !",
+app.post("/organisation/add", uploadOrganisation, async (req, res) => {
+  try {
+    const logoFile = req.files?.logo_url?.[0];
+    const legalDocuments = req.files?.documents_legaux || [];
+    if (!logoFile || legalDocuments.length === 0) {
+      return res.status(400).json({
+        success: false,
         status: "error",
-        code: "",
-        error: error,
+        message: "Un logo et au moins un document légal sont requis.",
       });
     }
-  },
-);
+    const logo_url = `/logo/${logoFile.filename}`;
+    const {
+      designation,
+      sigle,
+      typeorganisationid,
+      pays,
+      province,
+      ville,
+      adresse_org,
+      phone_org,
+      email_org,
+      site_web,
+      reseaux_sociaux,
+      userid,
+    } = req.body;
+    const reponse = await addOrganisation({
+      designation,
+      sigle,
+      typeorganisationid,
+      pays,
+      province,
+      ville,
+      adresse_org,
+      phone_org,
+      email_org,
+      site_web,
+      reseaux_sociaux,
+      logo_url,
+      documents: legalDocuments,
+      userid,
+    });
+    res.json({ ...reponse });
+  } catch (error) {
+    console.log(error);
+    res.json({
+      message: "Une erreur s'est produite !",
+      status: "error",
+      code: "",
+      error: error,
+    });
+  }
+});
 
 app.get("/organisations", async (req, res) => {
   try {
@@ -664,10 +750,59 @@ app.get("/organisations", async (req, res) => {
   }
 });
 
+app.get("/organisation-document/:documentid", async (req, res) => {
+  try {
+    const account = await getRequestAccount(req);
+    if (!account)
+      return res
+        .status(401)
+        .json({ success: false, message: "Connexion requise." });
+
+    const admin = await pool.query(
+      `SELECT cu.isadmin
+       FROM utilisateurs u
+       JOIN categorieutilisateur cu ON cu.categorieutilisateurid = u.categorieutilisateurid
+       WHERE u.userid = $1`,
+      [account.userid],
+    );
+    if (!admin.rows[0]?.isadmin) {
+      return res
+        .status(403)
+        .json({ success: false, message: "Accès réservé à l'administration." });
+    }
+
+    const result = await pool.query(
+      "SELECT original_name, stored_filename FROM organisation_documents WHERE documentid = $1",
+      [req.params.documentid],
+    );
+    if (!result.rowCount)
+      return res
+        .status(404)
+        .json({ success: false, message: "Document introuvable." });
+
+    const document = result.rows[0];
+    return res.download(
+      path.join(organisationDocumentsDir, document.stored_filename),
+      document.original_name,
+    );
+  } catch (error) {
+    console.error("Échec de lecture d'un document légal :", error);
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de consulter ce document.",
+    });
+  }
+});
+
 app.post("/organisation/:action", async (req, res) => {
   try {
     const { action } = req.params;
-    if (!await verifyAdminCredentials(req.body?.adminUserid, req.body?.adminPassword)) {
+    if (
+      !(await verifyAdminCredentials(
+        req.body?.adminUserid,
+        req.body?.adminPassword,
+      ))
+    ) {
       return res.status(403).json({
         status: "error",
         success: false,
@@ -690,15 +825,25 @@ app.post("/organisation/:action", async (req, res) => {
 app.delete("/organisation/:id", async (req, res) => {
   const { id } = req.params;
   try {
-    if (!await verifyAdminCredentials(req.body?.adminUserid, req.body?.adminPassword)) {
-      return res.status(403).json({ success: false, message: "Confirmation administrateur invalide." });
+    if (
+      !(await verifyAdminCredentials(
+        req.body?.adminUserid,
+        req.body?.adminPassword,
+      ))
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Confirmation administrateur invalide.",
+      });
     }
     const result = await pool.query(
       "DELETE FROM organisation WHERE organisationid = $1 RETURNING designation, email_org",
       [id],
     );
     if (!result.rowCount) {
-      return res.status(404).json({ success: false, message: "Organisation introuvable." });
+      return res
+        .status(404)
+        .json({ success: false, message: "Organisation introuvable." });
     }
     const deletedOrganisation = result.rows[0];
     if (deletedOrganisation.email_org) {
@@ -708,7 +853,10 @@ app.delete("/organisation/:id", async (req, res) => {
         text: `<p>L'organisation <strong>${deletedOrganisation.designation}</strong> a été supprimée de HAKI SYSTEM par l'administration.</p><p>Pour toute question ou demande de recours, écrivez à <a href="mailto:infos.taasisi@gmail.com">infos.taasisi@gmail.com</a>.</p>`,
       });
       if (!emailResult.success) {
-        console.error("Échec de l'e-mail de suppression d'organisation :", emailResult.message);
+        console.error(
+          "Échec de l'e-mail de suppression d'organisation :",
+          emailResult.message,
+        );
       }
     }
     return res.json({ success: true, message: "Organisation supprimée." });
@@ -717,10 +865,14 @@ app.delete("/organisation/:id", async (req, res) => {
     if (error.code === "23503") {
       return res.status(409).json({
         success: false,
-        message: "Cette organisation est encore liée à des comptes ou à des dossiers et ne peut pas être supprimée.",
+        message:
+          "Cette organisation est encore liée à des comptes ou à des dossiers et ne peut pas être supprimée.",
       });
     }
-    return res.status(500).json({ success: false, message: "Impossible de supprimer cette organisation." });
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de supprimer cette organisation.",
+    });
   }
 });
 
@@ -781,19 +933,33 @@ async function createIncidentFromRequest(req, res, userid = null) {
       iscontact,
     } = req.body;
     const validAgeBands = new Set([
-      "0-5", "6-11", "12-14", "15-17", "18-25", "26-35", "36-50", "51+",
+      "0-5",
+      "6-11",
+      "12-14",
+      "15-17",
+      "18-25",
+      "26-35",
+      "36-50",
+      "51+",
     ]);
     if (!["oui", "non", "inconnu"].includes(responsableInforme)) {
       return res.status(400).json({
         success: false,
-        message: "Veuillez indiquer si le responsable est au courant, ou sélectionner « Je ne sais pas ».",
+        message:
+          "Veuillez indiquer si le responsable est au courant, ou sélectionner « Je ne sais pas ».",
       });
     }
     if (trancheAgeDetail && !validAgeBands.has(trancheAgeDetail)) {
-      return res.status(400).json({ success: false, message: "La tranche d'âge sélectionnée n'est pas valide." });
+      return res.status(400).json({
+        success: false,
+        message: "La tranche d'âge sélectionnée n'est pas valide.",
+      });
     }
     if (trancheage && !["1", "2", "3", "4", "5"].includes(trancheage)) {
-      return res.status(400).json({ success: false, message: "La tranche d'âge sélectionnée n'est pas valide." });
+      return res.status(400).json({
+        success: false,
+        message: "La tranche d'âge sélectionnée n'est pas valide.",
+      });
     }
     const annexes = req.files
       ? req.files.map((file) => ({
@@ -835,26 +1001,44 @@ app.post("/incident", uploadannexes.array("annexe", 5), async (req, res) =>
   createIncidentFromRequest(req, res),
 );
 
-app.post("/account/incidents", uploadannexes.array("annexe", 5), async (req, res) => {
-  try {
-    const token = req.get("authorization")?.replace(/^Bearer\s+/i, "");
-    const session = await getAccountSession(token);
-    if (!session) {
-      return res.status(401).json({ success: false, message: "Votre session a expiré. Reconnectez-vous pour déposer un signalement depuis votre compte." });
+app.post(
+  "/account/incidents",
+  uploadannexes.array("annexe", 5),
+  async (req, res) => {
+    try {
+      const token = req.get("authorization")?.replace(/^Bearer\s+/i, "");
+      const session = await getAccountSession(token);
+      if (!session) {
+        return res.status(401).json({
+          success: false,
+          message:
+            "Votre session a expiré. Reconnectez-vous pour déposer un signalement depuis votre compte.",
+        });
+      }
+      return createIncidentFromRequest(req, res, session.userid);
+    } catch (error) {
+      console.error(
+        "Erreur lors de la vérification de la session du déposant :",
+        error,
+      );
+      return res.status(500).json({
+        success: false,
+        message: "Impossible de vérifier votre compte.",
+      });
     }
-    return createIncidentFromRequest(req, res, session.userid);
-  } catch (error) {
-    console.error("Erreur lors de la vérification de la session du déposant :", error);
-    return res.status(500).json({ success: false, message: "Impossible de vérifier votre compte." });
-  }
-});
+  },
+);
 
 app.get("/account/incidents", async (req, res) => {
   try {
     const token = req.get("authorization")?.replace(/^Bearer\s+/i, "");
     const session = await getAccountSession(token);
     if (!session) {
-      return res.status(401).json({ success: false, message: "Votre session a expiré. Reconnectez-vous pour consulter vos signalements." });
+      return res.status(401).json({
+        success: false,
+        message:
+          "Votre session a expiré. Reconnectez-vous pour consulter vos signalements.",
+      });
     }
     const result = await pool.query(
       `SELECT inc.id_incident, inc.code_unique, inc.created_at, inc.date_incident,
@@ -878,17 +1062,91 @@ app.get("/account/incidents", async (req, res) => {
     );
     return res.json({ success: true, status: "success", data: result.rows });
   } catch (error) {
-    console.error("Erreur lors du chargement des signalements du déposant :", error);
-    return res.status(500).json({ success: false, message: "Impossible de charger vos signalements." });
+    console.error(
+      "Erreur lors du chargement des signalements du déposant :",
+      error,
+    );
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de charger vos signalements.",
+    });
   }
 });
 
 app.post("/incident/claim", async (req, res) => {
+  app.get(
+    "/account/organisations/:organisationid/incidents",
+    async (req, res) => {
+      try {
+        const account = await getRequestAccount(req);
+        if (!account)
+          return res
+            .status(401)
+            .json({ success: false, message: "Votre session a expiré." });
+
+        const membership = await pool.query(
+          `SELECT EXISTS (
+         SELECT 1 FROM organisation
+         WHERE organisationid = $1 AND userid = $2
+         UNION ALL
+         SELECT 1 FROM assignercategorieutilisateurorg
+         WHERE organisationid = $1 AND userid = $2 AND status = 'actif'
+       ) AS is_member`,
+          [req.params.organisationid, account.userid],
+        );
+        if (!membership.rows[0]?.is_member) {
+          return res.status(403).json({
+            success: false,
+            message: "Accès réservé aux membres de cette organisation.",
+          });
+        }
+
+        const result = await pool.query(
+          `WITH latest_assignment AS (
+         SELECT DISTINCT ON (dossierid)
+                dossierid, organisationid, status, date
+         FROM attribuerdossier
+         ORDER BY dossierid, attribuerid DESC
+       )
+       SELECT inc.id_incident, inc.code_unique, inc.date_incident, inc.created_at,
+              inc.lieu, cat.designation AS categorie,
+              latest.status AS statusatt, latest.date AS dateatt
+       FROM latest_assignment latest
+       JOIN incident inc ON inc.id_incident = latest.dossierid
+       JOIN categorie_incident cat ON cat.categorie_id = inc.categorieid
+       WHERE latest.organisationid = $1
+         AND COALESCE(latest.status, '') NOT IN ('abandonné', 'refusé')
+       ORDER BY inc.created_at DESC NULLS LAST, inc.id_incident DESC`,
+          [req.params.organisationid],
+        );
+        return res.json({
+          success: true,
+          status: "success",
+          data: result.rows,
+        });
+      } catch (error) {
+        console.error("Échec du rapport organisationnel :", error);
+        return res.status(500).json({
+          success: false,
+          message: "Impossible de charger le rapport organisationnel.",
+        });
+      }
+    },
+  );
   const { incidentid, code_unique, userid } = req.body;
   const parsedIncidentId = Number.parseInt(incidentid, 10);
   const parsedUserId = Number.parseInt(userid, 10);
-  if (!Number.isInteger(parsedIncidentId) || !Number.isInteger(parsedUserId) || typeof code_unique !== "string" || !code_unique.trim()) {
-    return res.status(400).json({ success: false, message: "Les informations du signalement et du compte sont obligatoires." });
+  if (
+    !Number.isInteger(parsedIncidentId) ||
+    !Number.isInteger(parsedUserId) ||
+    typeof code_unique !== "string" ||
+    !code_unique.trim()
+  ) {
+    return res.status(400).json({
+      success: false,
+      message:
+        "Les informations du signalement et du compte sont obligatoires.",
+    });
   }
   try {
     const result = await pool.query(
@@ -898,13 +1156,20 @@ app.post("/incident/claim", async (req, res) => {
     if (!result.rowCount) {
       return res.status(409).json({
         success: false,
-        message: "Ce signalement ne peut pas être rattaché à ce compte. Vérifiez le code ou connectez-vous au compte auquel il est déjà associé.",
+        message:
+          "Ce signalement ne peut pas être rattaché à ce compte. Vérifiez le code ou connectez-vous au compte auquel il est déjà associé.",
       });
     }
-    return res.json({ success: true, message: "Signalement rattaché au compte." });
+    return res.json({
+      success: true,
+      message: "Signalement rattaché au compte.",
+    });
   } catch (error) {
     console.error("Erreur lors du rattachement d'un signalement :", error);
-    return res.status(500).json({ success: false, message: "Impossible de rattacher le signalement au compte." });
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de rattacher le signalement au compte.",
+    });
   }
 });
 
@@ -938,10 +1203,16 @@ app.post("/notification/subscribe", async (req, res) => {
   try {
     const account = await getRequestAccount(req);
     if (!account) {
-      return res.status(401).json({ success: false, message: "Reconnectez-vous pour activer les notifications." });
+      return res.status(401).json({
+        success: false,
+        message: "Reconnectez-vous pour activer les notifications.",
+      });
     }
     const { subscription } = req.body;
-    const reponse = await SubscribeUser({ subscription, userid: account.userid });
+    const reponse = await SubscribeUser({
+      subscription,
+      userid: account.userid,
+    });
     res.json({ ...reponse });
   } catch (error) {
     console.log(error);
@@ -1083,17 +1354,27 @@ app.get("/getuser", async (req, res) => {
   }
 });
 
-app.post("/user/status", async (req, res) => {
+app.put("/user/status", async (req, res) => {
+  console.log("test");
   try {
-    const { userid, etat, messageExplication = "", adminUserid, adminPassword } = req.body;
+    const {
+      userid,
+      etat,
+      messageExplication = "",
+      adminUserid,
+      adminPassword,
+    } = req.body;
     if (!userid || !["actif", "inactif", "refuse"].includes(etat)) {
       return res.status(400).json({
         success: false,
         message: "Un utilisateur et un statut valide sont requis.",
       });
     }
-    if (!await verifyAdminCredentials(adminUserid, adminPassword)) {
-      return res.status(403).json({ success: false, message: "Confirmation administrateur invalide." });
+    if (!(await verifyAdminCredentials(adminUserid, adminPassword))) {
+      return res.status(403).json({
+        success: false,
+        message: "Confirmation administrateur invalide.",
+      });
     }
 
     const updateResult = await pool.query(
@@ -1102,26 +1383,43 @@ app.post("/user/status", async (req, res) => {
     );
 
     if (updateResult.rowCount === 0) {
-      return res.status(404).json({ success: false, message: "Utilisateur introuvable." });
+      return res
+        .status(404)
+        .json({ success: false, message: "Utilisateur introuvable." });
     }
 
     const user = updateResult.rows[0];
     if (etat === "actif") {
-      await pool.query("UPDATE organisation SET status = 'actif' WHERE userid = $1", [user.userid]);
+      // verify if the user is linked to an organisation and update the organisation status if necessary
+
+      await pool.query(
+        "UPDATE organisation SET status = 'actif' WHERE userid = $1",
+        [user.userid],
+      );
     }
-    const title = etat === "actif"
-      ? "Compte HAKI System validé"
-      : etat === "refuse"
-        ? "Demande de compte rejetée"
-        : "Compte HAKI System suspendu";
-    const body = etat === "actif"
-      ? "Votre compte a été validé par l'administration."
-      : `Votre compte a été ${etat === "refuse" ? "rejeté" : "suspendu"} par l'administration.${messageExplication ? ` Motif : ${messageExplication}` : ""}`;
+    const title =
+      etat === "actif"
+        ? "Compte HAKI System validé"
+        : etat === "refuse"
+          ? "Demande de compte rejetée"
+          : "Compte HAKI System suspendu";
+    const body =
+      etat === "actif"
+        ? "Votre compte a été validé par l'administration."
+        : `Votre compte a été ${etat === "refuse" ? "rejeté" : "suspendu"} par l'administration.${messageExplication ? ` Motif : ${messageExplication}` : ""}`;
     const targetUrl = etat === "actif" ? "/home/dashboard" : "/waiting";
     try {
-      await SendNotification({ userid: user.userid, title, body, url: targetUrl });
+      await SendNotification({
+        userid: user.userid,
+        title,
+        body,
+        url: targetUrl,
+      });
     } catch (pushErr) {
-      console.error("Échec de la notification push de statut :", pushErr?.message);
+      console.error(
+        "Échec de la notification push de statut :",
+        pushErr?.message,
+      );
     }
     try {
       await pool.query(
@@ -1129,11 +1427,15 @@ app.post("/user/status", async (req, res) => {
         [user.userid, title, body, targetUrl],
       );
     } catch (notificationError) {
-      console.error("Échec de l'enregistrement de la notification :", notificationError?.message);
+      console.error(
+        "Échec de l'enregistrement de la notification :",
+        notificationError?.message,
+      );
     }
     if (user.email) {
       try {
-        const loginLink = etat === "actif" ? await createLoginLink(user.userid) : null;
+        const loginLink =
+          etat === "actif" ? await createLoginLink(user.userid) : null;
         const emailHtml = UserValidationMail({
           nom: user.nom,
           prenom: user.prenom,
@@ -1145,18 +1447,25 @@ app.post("/user/status", async (req, res) => {
         });
         const mailResult = await sendMail({
           to: user.email,
-          subject: etat === "actif"
-            ? "[HAKI SYSTEM] Votre compte a été validé"
-            : etat === "refuse"
-              ? "[HAKI SYSTEM] Votre demande de compte a été rejetée"
-              : "[HAKI SYSTEM] Votre compte a été suspendu",
+          subject:
+            etat === "actif"
+              ? "[HAKI SYSTEM] Votre compte a été validé"
+              : etat === "refuse"
+                ? "[HAKI SYSTEM] Votre demande de compte a été rejetée"
+                : "[HAKI SYSTEM] Votre compte a été suspendu",
           text: emailHtml,
         });
         if (!mailResult.success) {
-          console.error("Échec de l'envoi de l'e-mail de statut :", mailResult.message);
+          console.error(
+            "Échec de l'envoi de l'e-mail de statut :",
+            mailResult.message,
+          );
         }
       } catch (mailError) {
-        console.error("Échec de la préparation de l'e-mail de statut :", mailError);
+        console.error(
+          "Échec de la préparation de l'e-mail de statut :",
+          mailError,
+        );
       }
     }
 
@@ -1168,7 +1477,10 @@ app.post("/user/status", async (req, res) => {
     });
   } catch (error) {
     console.error("Erreur dans /user/status :", error);
-    res.status(500).json({ success: false, message: "Impossible de mettre à jour le statut du compte." });
+    res.status(500).json({
+      success: false,
+      message: "Impossible de mettre à jour le statut du compte.",
+    });
   }
 });
 
@@ -1183,33 +1495,47 @@ app.post("/admin/request-feedback", async (req, res) => {
     !message.trim() ||
     message.length > 10000
   ) {
-    return res.status(400).json({ success: false, message: "L'objet et le message sont obligatoires." });
+    return res.status(400).json({
+      success: false,
+      message: "L'objet et le message sont obligatoires.",
+    });
   }
   try {
-    if (!await verifyAdminCredentials(adminUserid, adminPassword)) {
-      return res.status(403).json({ success: false, message: "Confirmation administrateur invalide." });
+    if (!(await verifyAdminCredentials(adminUserid, adminPassword))) {
+      return res.status(403).json({
+        success: false,
+        message: "Confirmation administrateur invalide.",
+      });
     }
     const recipients = await pool.query(
       "SELECT DISTINCT LOWER(TRIM(email)) AS email FROM utilisateurs WHERE etat = 'actif' AND email IS NOT NULL AND TRIM(email) <> ''",
     );
-    const escapeHtml = (value) => value.replace(/[&<>"']/g, (character) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    })[character]);
+    const escapeHtml = (value) =>
+      value.replace(
+        /[&<>"']/g,
+        (character) =>
+          ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;",
+          })[character],
+      );
     const html = `<div style="font-family:Arial,sans-serif;line-height:1.6"><p>${escapeHtml(message.trim()).replace(/\r?\n/g, "<br>")}</p><p>HAKI SYSTEM — Taasisi Opérations</p></div>`;
     let sent = 0;
     let simulated = 0;
     const failures = [];
     for (const recipient of recipients.rows) {
-      const result = await sendMail({ to: recipient.email, subject: subject.trim(), text: html });
+      const result = await sendMail({
+        to: recipient.email,
+        subject: subject.trim(),
+        text: html,
+      });
       if (result.success) {
         sent += 1;
         if (result.simulated) simulated += 1;
-      }
-      else failures.push(recipient.email);
+      } else failures.push(recipient.email);
     }
     if (failures.length) {
       return res.status(502).json({
@@ -1227,7 +1553,10 @@ app.post("/admin/request-feedback", async (req, res) => {
     });
   } catch (error) {
     console.error("Erreur lors de l'envoi de la demande d'avis :", error);
-    return res.status(500).json({ success: false, message: "Impossible d'envoyer la demande d'avis." });
+    return res.status(500).json({
+      success: false,
+      message: "Impossible d'envoyer la demande d'avis.",
+    });
   }
 });
 
@@ -1235,8 +1564,11 @@ app.post("/updateprofile", async (req, res) => {
   try {
     if (req.body.userid && req.body.etat) {
       const { userid, etat, adminUserid, adminPassword } = req.body;
-      if (!await verifyAdminCredentials(adminUserid, adminPassword)) {
-        return res.status(403).json({ success: false, message: "Confirmation administrateur invalide." });
+      if (!(await verifyAdminCredentials(adminUserid, adminPassword))) {
+        return res.status(403).json({
+          success: false,
+          message: "Confirmation administrateur invalide.",
+        });
       }
       const updateResult = await pool.query(
         "UPDATE utilisateurs SET etat = $1 WHERE userid = $2 RETURNING *",
@@ -1328,11 +1660,17 @@ app.get("/notifications/:userid", async (req, res) => {
   try {
     const account = await getRequestAccount(req);
     if (!account) {
-      return res.status(401).json({ success: false, message: "Reconnectez-vous pour consulter vos notifications." });
+      return res.status(401).json({
+        success: false,
+        message: "Reconnectez-vous pour consulter vos notifications.",
+      });
     }
     const { userid } = req.params;
     if (Number.parseInt(userid, 10) !== account.userid) {
-      return res.status(403).json({ success: false, message: "Vous ne pouvez consulter que vos propres notifications." });
+      return res.status(403).json({
+        success: false,
+        message: "Vous ne pouvez consulter que vos propres notifications.",
+      });
     }
     const result = await pool.query(
       "SELECT * FROM notifications WHERE userid = $1 ORDER BY id DESC LIMIT 30",
@@ -1341,7 +1679,11 @@ app.get("/notifications/:userid", async (req, res) => {
     res.json({ status: "success", success: true, data: result.rows });
   } catch (error) {
     console.log("Error in /notifications/:userid:", error);
-    res.status(500).json({ status: "error", success: false, message: "Impossible de charger les notifications." });
+    res.status(500).json({
+      status: "error",
+      success: false,
+      message: "Impossible de charger les notifications.",
+    });
   }
 });
 
@@ -1349,13 +1691,17 @@ app.post("/notifications/mark-read", async (req, res) => {
   try {
     const account = await getRequestAccount(req);
     if (!account) {
-      return res.status(401).json({ success: false, message: "Reconnectez-vous pour modifier vos notifications." });
+      return res.status(401).json({
+        success: false,
+        message: "Reconnectez-vous pour modifier vos notifications.",
+      });
     }
     const { notificationid } = req.body;
     if (notificationid) {
-      await pool.query("UPDATE notifications SET lu = true WHERE id = $1 AND userid = $2", [
-        notificationid, account.userid,
-      ]);
+      await pool.query(
+        "UPDATE notifications SET lu = true WHERE id = $1 AND userid = $2",
+        [notificationid, account.userid],
+      );
     } else {
       await pool.query("UPDATE notifications SET lu = true WHERE userid = $1", [
         account.userid,
@@ -1378,7 +1724,10 @@ app.post("/notification/test-push", async (req, res) => {
   try {
     const account = await getRequestAccount(req);
     if (!account) {
-      return res.status(401).json({ success: false, message: "Reconnectez-vous pour tester les notifications." });
+      return res.status(401).json({
+        success: false,
+        message: "Reconnectez-vous pour tester les notifications.",
+      });
     }
     const userid = account.userid;
     const clienturl = process.env.CLIENT_URL || "http://localhost:3000";
@@ -1549,18 +1898,30 @@ app.post("/categorie_incident/:id/toggle", async (req, res) => {
 app.delete("/categorie_incident/:id", async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(id) || id < 1) {
-    return res.status(400).json({ success: false, message: "Identifiant de catégorie invalide." });
+    return res
+      .status(400)
+      .json({ success: false, message: "Identifiant de catégorie invalide." });
   }
   try {
-    if (!await verifyAdminCredentials(req.body?.adminUserid, req.body?.adminPassword)) {
-      return res.status(403).json({ success: false, message: "Confirmation administrateur invalide." });
+    if (
+      !(await verifyAdminCredentials(
+        req.body?.adminUserid,
+        req.body?.adminPassword,
+      ))
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Confirmation administrateur invalide.",
+      });
     }
     const result = await pool.query(
       "DELETE FROM categorie_incident WHERE categorie_id = $1 RETURNING categorie_id",
       [id],
     );
     if (!result.rowCount) {
-      return res.status(404).json({ success: false, message: "Catégorie introuvable." });
+      return res
+        .status(404)
+        .json({ success: false, message: "Catégorie introuvable." });
     }
     return res.json({ success: true, message: "Catégorie supprimée." });
   } catch (error) {
@@ -1568,10 +1929,14 @@ app.delete("/categorie_incident/:id", async (req, res) => {
     if (error.code === "23503") {
       return res.status(409).json({
         success: false,
-        message: "Cette catégorie est utilisée par des signalements ou des organisations et ne peut pas être supprimée.",
+        message:
+          "Cette catégorie est utilisée par des signalements ou des organisations et ne peut pas être supprimée.",
       });
     }
-    return res.status(500).json({ success: false, message: "Impossible de supprimer cette catégorie." });
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de supprimer cette catégorie.",
+    });
   }
 });
 
@@ -1637,7 +2002,10 @@ app.get("/chat/discussions", async (req, res) => {
   try {
     const account = await getRequestAccount(req);
     if (!account) {
-      return res.status(401).json({ success: false, message: "Reconnectez-vous pour accéder à vos discussions." });
+      return res.status(401).json({
+        success: false,
+        message: "Reconnectez-vous pour accéder à vos discussions.",
+      });
     }
     const { filter, search } = req.query;
     const result = await listChatDiscussions({ account, filter, search });
@@ -1647,7 +2015,10 @@ app.get("/chat/discussions", async (req, res) => {
     return res.json(result);
   } catch (error) {
     console.error("Error in GET /chat/discussions:", error);
-    return res.status(500).json({ success: false, message: "Impossible de charger la liste des discussions." });
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de charger la liste des discussions.",
+    });
   }
 });
 
@@ -1655,7 +2026,9 @@ app.get("/chat/unread-count", async (req, res) => {
   try {
     const account = await getRequestAccount(req);
     if (!account) {
-      return res.status(401).json({ success: false, message: "Session invalide." });
+      return res
+        .status(401)
+        .json({ success: false, message: "Session invalide." });
     }
     const result = await getChatUnreadCount({ account });
     if (!result.success) {
@@ -1664,7 +2037,10 @@ app.get("/chat/unread-count", async (req, res) => {
     return res.json(result);
   } catch (error) {
     console.error("Error in GET /chat/unread-count:", error);
-    return res.status(500).json({ success: false, message: "Impossible de compter les messages non lus." });
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de compter les messages non lus.",
+    });
   }
 });
 
@@ -1673,39 +2049,55 @@ app.get("/chat/incidents/:incidentid/messages", async (req, res) => {
     const account = await getRequestAccount(req);
     const { incidentid } = req.params;
     const { code, afterId } = req.query;
-    const result = await getChatMessages({ incidentid, code, account, afterId });
+    const result = await getChatMessages({
+      incidentid,
+      code,
+      account,
+      afterId,
+    });
     if (!result.success) {
       return res.status(result.status || 403).json(result);
     }
     return res.json(result);
   } catch (error) {
     console.error("Error in GET /chat/incidents/:incidentid/messages:", error);
-    return res.status(500).json({ success: false, message: "Impossible de charger les messages." });
+    return res
+      .status(500)
+      .json({ success: false, message: "Impossible de charger les messages." });
   }
 });
 
-app.post("/chat/incidents/:incidentid/messages", uploadchat.single("attachment"), async (req, res) => {
-  try {
-    const account = await getRequestAccount(req);
-    const { incidentid } = req.params;
-    const code = req.body?.code || req.query?.code;
-    const message = req.body?.message || "";
-    const result = await sendChatMessage({
-      incidentid,
-      code,
-      account,
-      message,
-      file: req.file || null,
-    });
-    if (!result.success) {
-      return res.status(result.status || 400).json(result);
+app.post(
+  "/chat/incidents/:incidentid/messages",
+  uploadchat.single("attachment"),
+  async (req, res) => {
+    try {
+      const account = await getRequestAccount(req);
+      const { incidentid } = req.params;
+      const code = req.body?.code || req.query?.code;
+      const message = req.body?.message || "";
+      const result = await sendChatMessage({
+        incidentid,
+        code,
+        account,
+        message,
+        file: req.file || null,
+      });
+      if (!result.success) {
+        return res.status(result.status || 400).json(result);
+      }
+      return res.json(result);
+    } catch (error) {
+      console.error(
+        "Error in POST /chat/incidents/:incidentid/messages:",
+        error,
+      );
+      return res
+        .status(500)
+        .json({ success: false, message: "Impossible d'envoyer le message." });
     }
-    return res.json(result);
-  } catch (error) {
-    console.error("Error in POST /chat/incidents/:incidentid/messages:", error);
-    return res.status(500).json({ success: false, message: "Impossible d'envoyer le message." });
-  }
-});
+  },
+);
 
 app.post("/chat/incidents/:incidentid/read", async (req, res) => {
   try {
@@ -1713,14 +2105,22 @@ app.post("/chat/incidents/:incidentid/read", async (req, res) => {
     const { incidentid } = req.params;
     const code = req.body?.code || req.query?.code;
     const lastMessageId = req.body?.lastMessageId;
-    const result = await markChatDiscussionRead({ incidentid, code, account, lastMessageId });
+    const result = await markChatDiscussionRead({
+      incidentid,
+      code,
+      account,
+      lastMessageId,
+    });
     if (!result.success) {
       return res.status(result.status || 403).json(result);
     }
     return res.json(result);
   } catch (error) {
     console.error("Error in POST /chat/incidents/:incidentid/read:", error);
-    return res.status(500).json({ success: false, message: "Impossible de marquer la discussion comme lue." });
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de marquer la discussion comme lue.",
+    });
   }
 });
 
@@ -1738,8 +2138,12 @@ const startServer = async () => {
   await pool.query(
     "ALTER TABLE incident ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ",
   );
-  await pool.query("ALTER TABLE incident ADD COLUMN IF NOT EXISTS tranche_age TEXT");
-  await pool.query("ALTER TABLE incident ADD COLUMN IF NOT EXISTS responsable_informe TEXT");
+  await pool.query(
+    "ALTER TABLE incident ADD COLUMN IF NOT EXISTS tranche_age TEXT",
+  );
+  await pool.query(
+    "ALTER TABLE incident ADD COLUMN IF NOT EXISTS responsable_informe TEXT",
+  );
   await pool.query(`
     CREATE TABLE IF NOT EXISTS account_sessions (
       id BIGSERIAL PRIMARY KEY,
@@ -1760,8 +2164,12 @@ const startServer = async () => {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `);
-  await pool.query("ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS body TEXT");
-  await pool.query("ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS lu BOOLEAN");
+  await pool.query(
+    "ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS body TEXT",
+  );
+  await pool.query(
+    "ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS lu BOOLEAN",
+  );
   await pool.query(`
     DO $$
     BEGIN
@@ -1779,9 +2187,15 @@ const startServer = async () => {
       END IF;
     END $$;
   `);
-  await pool.query("UPDATE public.notifications SET lu = false WHERE lu IS NULL");
-  await pool.query("ALTER TABLE public.notifications ALTER COLUMN lu SET DEFAULT false");
-  await pool.query("ALTER TABLE public.notifications ALTER COLUMN lu SET NOT NULL");
+  await pool.query(
+    "UPDATE public.notifications SET lu = false WHERE lu IS NULL",
+  );
+  await pool.query(
+    "ALTER TABLE public.notifications ALTER COLUMN lu SET DEFAULT false",
+  );
+  await pool.query(
+    "ALTER TABLE public.notifications ALTER COLUMN lu SET NOT NULL",
+  );
   await ensureChatTables();
   app.listen(port, () => {
     console.log("Serveur HAKI démarré sur le port " + port);
